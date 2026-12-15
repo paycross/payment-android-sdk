@@ -2,6 +2,9 @@ package com.paycross.sdk.internal.ui
 
 import android.content.Context
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import com.paycross.sdk.PayCrossResult
 import com.paycross.sdk.PendingReason
 import com.paycross.sdk.R
@@ -66,6 +69,14 @@ class PaymentViewModelTest {
         browserInfoProvider = { browserInfo() },
         clock = clock
     )
+
+    private fun TestScope.viewModelIn(store: ViewModelStore): PaymentViewModel =
+        ViewModelProvider(
+            store,
+            object : ViewModelProvider.Factory {
+                override fun <T : ViewModel> create(modelClass: Class<T>): T = modelClass.cast(viewModel())
+            }
+        ).get(PaymentViewModel::class.java)
 
     private fun TestScope.virtualClock(): () -> Long = { testScheduler.currentTime }
 
@@ -1108,14 +1119,20 @@ class PaymentViewModelTest {
                 sessionResponse(status = "open", latestTransactionId = null)
             coEvery { repository.submitCard(any(), any()) } throws RuntimeException("boom")
 
-            val vm = viewModel()
-            vm.initialize(token)
-            advanceTimeBy(FORM_SETTLE_MS)
-            vm.submitCard(context, newCard(), emptyMap())
-            advanceTimeBy(FORM_SETTLE_MS)
+            val store = ViewModelStore()
+            val vm = viewModelIn(store)
+            try {
+                vm.initialize(token)
+                advanceTimeBy(FORM_SETTLE_MS)
+                vm.submitCard(context, newCard(), emptyMap())
+                advanceTimeBy(FORM_SETTLE_MS)
 
-            assertEquals(resource(R.string.paycross_error_submission_failed), vm.uiState.value.error)
-            assertFalse(vm.uiState.value.isLoading)
+                assertEquals(resource(R.string.paycross_error_submission_failed), vm.uiState.value.error)
+                assertFalse(vm.uiState.value.isLoading)
+            } finally {
+                // WHY: a stuck loading state keeps the expiry watcher polling in virtual time
+                store.clear()
+            }
         }
 
     @Test
