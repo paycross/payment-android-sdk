@@ -39,7 +39,7 @@ class BrowserInfoProviderTest {
     }
 
     @Test
-    fun `the submit request carries the device type, os and model of this device`() {
+    fun submitRequestCarriesDeviceTypeOsAndModelOfThisDevice() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val api = Retrofit.Builder()
             .baseUrl(server.url("/"))
