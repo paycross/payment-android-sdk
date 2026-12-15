@@ -19,6 +19,7 @@ import com.paycross.sdk.internal.api.models.ThreeDsAction
 import com.paycross.sdk.internal.repository.PaymentRepository
 import com.paycross.sdk.internal.repository.RemoveSavedCardResult
 import com.paycross.sdk.internal.util.UiText
+import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -734,6 +735,67 @@ class PaymentViewModelTest {
 
         coVerify(exactly = 0) { repository.removeSavedCard(any(), any()) }
         assertEquals(listOf("card-1"), vm.uiState.value.sessionData?.savedCards?.map { it.uuid })
+    }
+
+    @Test
+    fun `a second submit while one is in flight is ignored`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(sessionData(googlePay = true))
+        coEvery { repository.submitCard(any(), any()) } returns
+            SubmitCardResponse(true, "tx-9", null, null, null)
+        coEvery { repository.getStatus("tx-9") } returns
+            StatusResponse("tx-9", "success", 9999, "EUR", null, null)
+
+        val cardSubmit: (PaymentViewModel) -> Unit = { it.submitCard(context, newCard(), emptyMap()) }
+        val savedCardSubmit: (PaymentViewModel) -> Unit = {
+            it.submitCard(context, newCard().copy(savedUuid = "card-1"), emptyMap())
+        }
+        val googlePaySubmit: (PaymentViewModel) -> Unit = { it.submitGooglePay(context, paymentDataJson) }
+        val pairs = listOf(
+            cardSubmit to cardSubmit,
+            cardSubmit to savedCardSubmit,
+            cardSubmit to googlePaySubmit,
+            googlePaySubmit to cardSubmit,
+        )
+        for ((first, second) in pairs) {
+            clearMocks(repository, answers = false)
+            val vm = viewModel()
+            vm.initialize(token)
+            advanceUntilIdle()
+
+            first(vm)
+            second(vm)
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { repository.submitCard(any(), any()) }
+            assertTrue(vm.uiState.value.result is PayCrossResult.Success)
+        }
+    }
+
+    @Test
+    fun `a failed submit can be sent again`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(sessionData(googlePay = true))
+        coEvery { repository.submitCard(any(), any()) } throws IOException("down")
+        coEvery { repository.getStatus("tx-30") } returns
+            StatusResponse("tx-30", "success", 9999, "EUR", null, null)
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceUntilIdle()
+
+        vm.submitCard(context, newCard(), emptyMap())
+        advanceUntilIdle()
+        assertNotNull(vm.uiState.value.error)
+        assertFalse(vm.uiState.value.isLoading)
+
+        coEvery { repository.submitCard(any(), any()) } returns
+            SubmitCardResponse(true, "tx-30", null, null, null)
+        vm.submitCard(context, newCard(), emptyMap())
+        advanceUntilIdle()
+
+        coVerify(exactly = 2) { repository.submitCard(any(), any()) }
+        assertTrue(vm.uiState.value.result is PayCrossResult.Success)
     }
 
     @Test

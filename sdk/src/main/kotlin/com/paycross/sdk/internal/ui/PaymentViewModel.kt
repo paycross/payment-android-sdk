@@ -193,14 +193,22 @@ internal class PaymentViewModel(
         }
     }
 
+    private fun beginSubmit(): Boolean {
+        var started = false
+        _uiState.update {
+            started = !it.isLoading
+            if (started) it.copy(isLoading = true, error = null) else it
+        }
+        return started
+    }
+
     fun submitCard(
         context: Context,
         card: CardFormData,
         fieldValues: Map<String, Map<String, String>>
     ) {
+        if (!beginSubmit()) return
         viewModelScope.launch(dispatcher) {
-            _uiState.update { it.copy(isLoading = true, error = null) }
-
             val cardData = if (card.savedUuid != null) {
                 CardData(savedUuid = card.savedUuid, cvv = card.cvv)
             } else {
@@ -245,9 +253,8 @@ internal class PaymentViewModel(
     }
 
     fun submitGooglePay(context: Context, paymentDataJson: String) {
+        if (!beginSubmit()) return
         viewModelScope.launch(dispatcher) {
-            _uiState.update { it.copy(isLoading = true, error = null) }
-
             // Google's ECv2 signature covers the token string byte for byte, so the payload is embedded as a Gson tree unchanged.
             val paymentMethodData = try {
                 JsonParser.parseString(paymentDataJson).asJsonObject
