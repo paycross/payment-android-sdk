@@ -55,6 +55,10 @@ android {
             withJavadocJar()
         }
     }
+
+    testOptions {
+        targetSdk = 36
+    }
 }
 
 kotlin {
