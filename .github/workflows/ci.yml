@@ -26,6 +26,9 @@ jobs:
       - name: Assemble
         run: ./gradlew :sdk:assembleRelease
 
+      - name: Minified host build keeps the consumer rules
+        run: ./gradlew :demo-app:checkConsumerRules
+
       - name: Unit tests
         run: ./gradlew :sdk:testDebugUnitTest
 

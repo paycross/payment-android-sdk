@@ -1,3 +1,7 @@
+# WHY: (a) ThreeDsWebView has no JavascriptInterface, so its WebViewClient overrides need no rule.
+# WHY: (b) Google Pay is called directly and play-services ships its own rules.
+# WHY: (c) Retrofit and OkHttp ship their own rules; (d) Gson reflects only on internal.api.models, kept below.
+# WHY: (e) PayCrossResult, Recovery and PendingReason stay kept for Parcelize.
 -keep class com.paycross.sdk.internal.api.models.** { *; }
 
 -keep class com.paycross.sdk.PayCrossResult { *; }
