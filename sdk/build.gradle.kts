@@ -191,3 +191,14 @@ dependencies {
     androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+tasks.register("printRuntimeArtifacts") {
+    description = "Prints the AAR and JAR files of the release runtime classpath, one path per line."
+    doLast {
+        configurations.getByName("releaseRuntimeClasspath").files
+            .filter { it.isFile && (it.extension == "aar" || it.extension == "jar") }
+            .map { it.absolutePath }
+            .sorted()
+            .forEach { println(it) }
+    }
+}

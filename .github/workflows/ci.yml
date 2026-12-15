@@ -26,6 +26,15 @@ jobs:
       - name: Assemble
         run: ./gradlew :sdk:assembleRelease
 
+      # WHY: Google Play needs 16 KB page size support from 2027-02-01, also for native code that arrives through a dependency.
+      - name: No native library in the AAR or its runtime dependencies
+        run: |
+          set -euo pipefail
+          list="$RUNNER_TEMP/runtime-artifacts.txt"
+          ./gradlew -q :sdk:printRuntimeArtifacts | { grep -E '\.(aar|jar)$' || true; } > "$list"
+          mapfile -t runtime < "$list"
+          bash scripts/check-native-libs.sh --min-archives 10 sdk/build/outputs/aar "${runtime[@]}"
+
       - name: Minified host build keeps the consumer rules
         run: ./gradlew :demo-app:checkConsumerRules
 
@@ -210,3 +219,7 @@ jobs:
             exit 1
           fi
           echo "ok"
+
+      # WHY: a check that never fails proves nothing; the script test plants a native library and expects the failure.
+      - name: The native library check fails on a planted library
+        run: bash scripts/check-native-libs.test.sh
