@@ -3,6 +3,7 @@ package com.paycross.sdk.internal.ui
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -126,6 +127,7 @@ class PaymentSheetInsetsTest {
         assertTrue(shell("test -s $landscape && echo present") == "present")
     }
 
+    @OptIn(ExperimentalTestApi::class)
     private fun awaitSheet() {
         compose.waitUntilExactlyOneExists(hasTestTag(TestTags.PAY_BUTTON), WAIT_MS)
     }
