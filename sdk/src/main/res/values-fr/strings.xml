@@ -43,7 +43,7 @@
     <string name="paycross_cardholder_name_invalid">Entrez le nom du titulaire</string>
 
     <string name="paycross_card_number_field">Saisie du numéro de carte</string>
-    <string name="paycross_expiry_field">Saisie de la date d\'expiration</string>
+    <string name="paycross_expiry_field">Saisie de la date d\'expiration MM/AA</string>
     <string name="paycross_cvv_field">Saisie du CVV</string>
     <string name="paycross_cardholder_name_field">Saisie du nom du titulaire</string>
     <string name="paycross_field_required_state">Obligatoire</string>

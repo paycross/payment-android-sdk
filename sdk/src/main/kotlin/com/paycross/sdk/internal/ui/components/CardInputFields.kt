@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.paycross.sdk.R
@@ -20,9 +21,10 @@ private const val MAX_CARD_NUMBER_LENGTH = 19
 private const val EXPIRY_LENGTH = 4
 
 // Merged so the label and error speak as one node; the error is set here, not left to Material's generic one.
-private fun Modifier.fieldSemantics(description: String, tag: String, message: String?): Modifier =
+private fun Modifier.fieldSemantics(description: String, tag: String, message: String?, required: String): Modifier =
     this.testTag(tag).semantics(mergeDescendants = true) {
         contentDescription = description
+        stateDescription = required
         if (message != null) error(message)
     }
 
@@ -57,7 +59,7 @@ internal fun CardNumberField(
         singleLine = true,
         modifier = modifier
             .fillMaxWidth()
-            .fieldSemantics(description, TestTags.CARD_NUMBER, error)
+            .fieldSemantics(description, TestTags.CARD_NUMBER, error, pcStringResource(R.string.paycross_field_required_state))
     )
 }
 
@@ -83,7 +85,7 @@ internal fun ExpiryField(
         visualTransformation = ExpiryVisualTransformation,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true,
-        modifier = modifier.fieldSemantics(description, TestTags.EXPIRY, error)
+        modifier = modifier.fieldSemantics(description, TestTags.EXPIRY, error, pcStringResource(R.string.paycross_field_required_state))
     )
 }
 
@@ -110,7 +112,7 @@ internal fun CvvField(
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
         singleLine = true,
-        modifier = modifier.fieldSemantics(description, TestTags.CVV, error)
+        modifier = modifier.fieldSemantics(description, TestTags.CVV, error, pcStringResource(R.string.paycross_field_required_state))
     )
 }
 
@@ -132,6 +134,6 @@ internal fun CardholderNameField(
         singleLine = true,
         modifier = modifier
             .fillMaxWidth()
-            .fieldSemantics(description, TestTags.CARDHOLDER_NAME, error)
+            .fieldSemantics(description, TestTags.CARDHOLDER_NAME, error, pcStringResource(R.string.paycross_field_required_state))
     )
 }

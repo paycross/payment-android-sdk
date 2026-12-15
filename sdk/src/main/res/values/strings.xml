@@ -44,7 +44,7 @@
     <string name="paycross_cardholder_name_invalid">Enter the cardholder name</string>
 
     <string name="paycross_card_number_field">Card number input</string>
-    <string name="paycross_expiry_field">Expiry date input</string>
+    <string name="paycross_expiry_field">Expiry date MM/YY input</string>
     <string name="paycross_cvv_field">CVV input</string>
     <string name="paycross_cardholder_name_field">Cardholder name input</string>
     <!-- Spoken in place of the asterisk the label carries, which reads as "star". -->

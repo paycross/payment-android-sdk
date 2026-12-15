@@ -222,10 +222,10 @@ Read by TalkBack, not drawn on screen.
 | Key | English | Describes |
 |---|---|---|
 | `paycross_card_number_field` | Card number input | The card number field |
-| `paycross_expiry_field` | Expiry date input | The expiry field |
+| `paycross_expiry_field` | Expiry date MM/YY input | The expiry field |
 | `paycross_cvv_field` | CVV input | The CVV field |
 | `paycross_cardholder_name_field` | Cardholder name input | The cardholder field |
-| `paycross_field_required_state` | Required | Said after a merchant-configured field's name when that field is required |
+| `paycross_field_required_state` | Required | Said after the name of a required field: the four card fields and the merchant fields marked required |
 
 ## What is not translated here
 
