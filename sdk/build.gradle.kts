@@ -25,6 +25,7 @@ android {
         minSdk = 24
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
+        buildConfigField("String", "SDK_VERSION", "\"${project.version}\"")
     }
 
     buildTypes {
@@ -44,6 +45,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     publishing {
@@ -67,9 +69,14 @@ apiValidation {
         listOf(
             "com.paycross.sdk.internal.ui.ComposableSingletons\$PaymentActivityKt",
             "com.paycross.sdk.internal.ui.components.ComposableSingletons\$CardInputFieldsKt",
-            "com.paycross.sdk.internal.ui.components.ComposableSingletons\$SavedCardSelectorKt"
+            "com.paycross.sdk.internal.ui.components.ComposableSingletons\$SavedCardSelectorKt",
+            "com.paycross.sdk.BuildConfig"
         )
     )
+}
+
+tasks.withType<Test>().configureEach {
+    systemProperty("paycross.version", project.version.toString())
 }
 
 // Published as the API reference by reference.yml on each v* tag.
@@ -176,6 +183,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     testImplementation("io.mockk:mockk:1.14.11")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
     androidTestImplementation(platform("androidx.compose:compose-bom:2026.06.01"))
