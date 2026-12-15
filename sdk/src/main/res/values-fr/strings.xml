@@ -10,6 +10,7 @@
     <string name="paycross_or_pay_with_card">Ou payer par carte</string>
     <!-- Three ASCII dots, not U+2026, to match the hosted checkout page. -->
     <string name="paycross_processing" tools:ignore="TypographyEllipsis">Traitement du paiement...</string>
+    <string name="paycross_loading" tools:ignore="TypographyEllipsis">Chargement du paiement...</string>
 
     <!-- Names the total line inside Google's own sheet; the card form draws no Total caption. -->
     <string name="paycross_total">Total</string>
@@ -28,6 +29,8 @@
     <string name="paycross_cancel_payment_message">Voulez-vous vraiment annuler ce paiement ?</string>
     <string name="paycross_cancel_payment_yes">Oui, annuler</string>
     <string name="paycross_cancel_payment_continue">Continuer le paiement</string>
+
+    <string name="paycross_threeds_title">Vérification de la carte</string>
 
     <string name="paycross_error_invalid_token">Jeton de session invalide</string>
     <string name="paycross_session_expired">Votre session de paiement a expiré. Veuillez recommencer.</string>

@@ -240,6 +240,7 @@ private fun PaymentScreen(
     var showCancelDialog by remember { mutableStateOf(false) }
     // Google's payment sheet draws the total label, so it is resolved here and handed over.
     val totalLabel = pcStringResource(R.string.paycross_total)
+    val loading = pcStringResource(R.string.paycross_loading)
 
     BackHandler {
         showCancelDialog = true
@@ -279,7 +280,14 @@ private fun PaymentScreen(
     PaymentSheet {
         when {
             uiState.isLoading && uiState.claims == null -> {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .semantics {
+                            contentDescription = loading
+                            liveRegion = LiveRegionMode.Polite
+                        }
+                )
             }
             challenge != null -> {
                 ThreeDsWebView(
@@ -332,7 +340,8 @@ private fun PaymentScreen(
                 onError = { viewModel.onThreeDsLoadFailed() },
                 modifier = Modifier
                     .size(1.dp)
-                    .alpha(0f)
+                    .alpha(0f),
+                hidden = true
             )
         }
 

@@ -163,6 +163,7 @@ button with no amount on it, and `paycross_saved_card_expires` carries two.
 | `paycross_or_pay_with_card` | Or pay with card | Divider under the Google Pay button |
 | `paycross_total` | Total | Names the total line **inside Google Pay's own sheet**. The card form draws no Total caption of its own; iOS uses the same key for its amount caption |
 | `paycross_processing` | Processing payment... | Overlay while a payment is in flight |
+| `paycross_loading` | Loading payment... | Spoken name of the spinner shown while the session loads; announced politely, not drawn |
 
 ### Saved cards
 
@@ -186,6 +187,12 @@ button with no amount on it, and `paycross_saved_card_expires` carries two.
 | `paycross_cancel_payment_message` | Are you sure you want to cancel this payment? | Back-press dialog body |
 | `paycross_cancel_payment_yes` | Yes, Cancel | Back-press dialog, confirm |
 | `paycross_cancel_payment_continue` | Continue Payment | Back-press dialog, dismiss |
+
+### Card verification
+
+| Key | English | Paints |
+|---|---|---|
+| `paycross_threeds_title` | Card verification | Spoken title of the 3-D Secure step, announced when it opens; not drawn. The bank's page below it is not translated |
 
 ### Errors
 
@@ -240,7 +247,7 @@ Read by TalkBack, not drawn on screen.
   never makes one. See **Merchant field groups** above.
 - **The Google Pay button.** Google's brand guidelines own its label, and Google
   localizes it from the device.
-- **The 3-D Secure challenge**, which is the issuing bank's own page.
+- **The 3-D Secure challenge page**, which is the issuing bank's own page. Only the title the sheet announces above it (`paycross_threeds_title`) is translated.
 - **Card brand names**, which are trademarks.
 
 ## Adding a language
