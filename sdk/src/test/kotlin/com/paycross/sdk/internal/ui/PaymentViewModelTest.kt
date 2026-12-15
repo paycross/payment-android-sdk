@@ -773,6 +773,29 @@ class PaymentViewModelTest {
     }
 
     @Test
+    fun `a submit during a resumed poll is ignored`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = "tx-50")
+        coEvery { repository.getStatus("tx-50") } returns
+            StatusResponse("tx-50", "processing", null, null, null, null) andThen
+            StatusResponse("tx-50", "success", 9999, "EUR", null, null)
+
+        val vm = viewModel()
+        vm.initialize(token)
+        dispatcher.scheduler.runCurrent()
+        val resumed = vm.uiState.value
+
+        vm.submitCard(context, newCard(), emptyMap())
+        dispatcher.scheduler.runCurrent()
+
+        coVerify(exactly = 0) { repository.submitCard(any(), any()) }
+        assertEquals(resumed, vm.uiState.value)
+
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.result is PayCrossResult.Success)
+    }
+
+    @Test
     fun `a failed submit can be sent again`() = runTest(dispatcher.scheduler) {
         coEvery { repository.getSession(any(), any()) } returns
             sessionResponse(sessionData(googlePay = true))

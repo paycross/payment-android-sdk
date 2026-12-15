@@ -194,6 +194,7 @@ internal class PaymentViewModel(
     }
 
     private fun beginSubmit(): Boolean {
+        if (pollJob?.isActive == true) return false
         var started = false
         _uiState.update {
             started = !it.isLoading
