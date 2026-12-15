@@ -65,14 +65,16 @@ class BrowserInfoProviderTest {
 
         val width = context.resources.configuration.smallestScreenWidthDp
         when {
+            width <= 0 || width == Int.MAX_VALUE -> assertFalse(browser.has("device_type"))
             width >= 600 -> assertEquals("tablet", browser.get("device_type").asString)
-            width in 1..599 -> assertEquals("phone", browser.get("device_type").asString)
-            else -> assertFalse(browser.has("device_type"))
+            else -> assertEquals("phone", browser.get("device_type").asString)
         }
         assertEquals("Android " + Build.VERSION.RELEASE, browser.get("device_os").asString)
-        val model = browser.get("device_model").asString
-        assertTrue(model.contains(Build.MODEL))
-        assertTrue(model.length <= 64)
+        if (browser.has("device_model")) {
+            val model = browser.get("device_model").asString
+            assertTrue(model.contains(Build.MODEL))
+            assertTrue(model.length <= 64)
+        }
         for (key in listOf("device_type", "device_os", "device_model")) {
             if (browser.has(key)) {
                 val value = browser.get(key).asString

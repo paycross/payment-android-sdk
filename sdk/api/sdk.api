@@ -86,7 +86,7 @@ public final class com/paycross/sdk/PayCrossEnvironment : java/lang/Enum {
 }
 
 public final class com/paycross/sdk/PayCrossKt {
-	public static final fun registerWrapper (Lcom/paycross/sdk/PayCross;Ljava/lang/String;Ljava/lang/String;)V
+	public static final synthetic fun registerWrapper (Lcom/paycross/sdk/PayCross;Ljava/lang/String;Ljava/lang/String;)V
 }
 
 public final class com/paycross/sdk/PayCrossPrimaryButton {

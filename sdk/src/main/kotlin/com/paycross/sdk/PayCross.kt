@@ -108,6 +108,7 @@ annotation class PayCrossWrapperApi
  * @param version Up to 32 letters, digits, dots, plus signs or hyphens, starting with a letter or digit, for example "0.9.0". An invalid name or version is ignored: nothing is thrown and the previous registration stays.
  */
 @PayCrossWrapperApi
+@JvmSynthetic
 fun PayCross.registerWrapper(name: String, version: String) {
     ClientIdentity.register(name, version)
 }

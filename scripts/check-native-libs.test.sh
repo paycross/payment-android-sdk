@@ -132,6 +132,14 @@ lib-1.0.aar:jni/x86_64/libplanted.so
 lib-1.0.aar:libplanted.so
 EOF
 
+printf '%s\n' "$verified_line" "x$entry" > "$work/allow.txt"
+check_run "$work/allow.txt" "$work/allow/lib-1.0.aar"
+expect "an entry that holds the key as a substring" 1 "" "lib-1.0.aar contains jni/arm64-v8a/libplanted.so"
+
+printf '%s\n' "$verified_line " "$entry" > "$work/allow.txt"
+check_run "$work/allow.txt" "$work/allow/lib-1.0.aar"
+expect "a verification line with a trailing space" 0 "allowed: $entry" ""
+
 printf '%s\n' "$verified_line" "lib-1.0.aar:jni/arm64-v8a/libplanted" > "$work/malformed.txt"
 check_run "$work/malformed.txt" "$work/missing-1.0.aar"
 expect "a malformed allowlist line stops the check before an archive is opened" 2 "" "$work/malformed.txt line 2: not <artifact>:<entry>.so"

@@ -36,6 +36,7 @@ bad=0
 allowed_list=""
 while IFS= read -r line || [ -n "$line" ]; do
   lineno=$((lineno + 1))
+  line="${line%"${line##*[![:blank:]]}"}"
   if [[ "$line" =~ $verified_re ]]; then
     verified=1
   elif [[ "$line" == "#"* ]] || [[ -z "${line//[[:space:]]/}" ]]; then
