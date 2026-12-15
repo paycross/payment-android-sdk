@@ -11,5 +11,8 @@ internal data class BrowserInfo(
     val language: String,
     @SerializedName("accept_header") val acceptHeader: String,
     @SerializedName("java_enabled") val javaEnabled: Boolean,
-    @SerializedName("javascript_enabled") val javascriptEnabled: Boolean
+    @SerializedName("javascript_enabled") val javascriptEnabled: Boolean,
+    @SerializedName("device_type") val deviceType: String? = null,
+    @SerializedName("device_os") val deviceOs: String? = null,
+    @SerializedName("device_model") val deviceModel: String? = null
 )

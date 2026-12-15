@@ -366,6 +366,45 @@ class ContractSerializationTest {
     }
 
     @Test
+    fun `browser_info sends the device fields when known and leaves them out when not`() {
+        val nineKeys = setOf(
+            "user_agent",
+            "screen_width",
+            "screen_height",
+            "color_depth",
+            "timezone_offset",
+            "language",
+            "accept_header",
+            "java_enabled",
+            "javascript_enabled"
+        )
+        val base = minimalBrowserInfo()
+        val cases = listOf(
+            Triple("no device value", base, emptyMap<String, String>()),
+            Triple(
+                "all three set",
+                base.copy(deviceType = "phone", deviceOs = "Android 14", deviceModel = "Google Pixel 8"),
+                mapOf("device_type" to "phone", "device_os" to "Android 14", "device_model" to "Google Pixel 8")
+            ),
+            Triple("only deviceOs", base.copy(deviceOs = "Android 14"), mapOf("device_os" to "Android 14"))
+        )
+        for ((label, browserInfo, deviceValues) in cases) {
+            val request = SubmitCardRequest(
+                session = "jwt-token",
+                paymentMethod = "card",
+                card = CardData(savedUuid = "6f9619ff-8b86-d011-b42d-00cf4fc964ff", cvv = "123"),
+                browserInfo = browserInfo
+            )
+            val browser = JsonParser.parseString(gson.toJson(request))
+                .asJsonObject.getAsJsonObject("browser_info")
+            assertEquals(label, nineKeys + deviceValues.keys, browser.keySet())
+            for ((key, value) in deviceValues) {
+                assertEquals("$label $key", value, browser.get(key).asString)
+            }
+        }
+    }
+
+    @Test
     fun `session response parses the merchant branding colour`() {
         val json = """
             {
