@@ -93,11 +93,7 @@ jobs:
             adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton || true
             # The headless emulator treats the soft keyboard as hardware and never shows it.
             adb shell settings put secure show_ime_with_hard_keyboard 1
-            status=0
-            ./gradlew :sdk:connectedDebugAndroidTest || status=$?
-            mkdir -p sheet-screenshots
-            adb pull /data/local/tmp/paycross-shots sheet-screenshots/ || true
-            exit $status
+            ./gradlew :sdk:connectedDebugAndroidTest; s=$?; mkdir -p sheet-screenshots; adb pull /data/local/tmp/paycross-shots sheet-screenshots/ || true; exit $s
 
       - name: Upload instrumented test report
         if: always()
