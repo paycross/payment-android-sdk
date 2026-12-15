@@ -17,6 +17,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -65,6 +66,7 @@ import com.paycross.sdk.PayCross
 import com.paycross.sdk.PayCrossResult
 import com.paycross.sdk.R
 import com.paycross.sdk.ThemeMode
+import com.paycross.sdk.internal.repository.PaymentRepository
 import com.paycross.sdk.internal.ui.theme.AppearanceResolver
 import com.paycross.sdk.internal.ui.theme.PayCrossTheme
 import com.paycross.sdk.internal.ui.theme.ResolvedAppearance
@@ -74,10 +76,20 @@ import com.paycross.sdk.internal.wallet.GooglePayClient
 import com.paycross.sdk.internal.wallet.GooglePayRequests
 import kotlinx.coroutines.flow.map
 
+internal object PaymentRepositoryOverride {
+    @VisibleForTesting
+    var create: (() -> PaymentRepository)? = null
+}
+
 internal class PaymentActivity : ComponentActivity() {
     // The default factory cannot reach the SavedStateHandle-only constructor, because default arguments generate no overloads.
     private val viewModel: PaymentViewModel by viewModels {
-        viewModelFactory { initializer { PaymentViewModel(createSavedStateHandle()) } }
+        viewModelFactory {
+            initializer {
+                val repository = PaymentRepositoryOverride.create?.invoke() ?: PaymentRepository()
+                PaymentViewModel(createSavedStateHandle(), repository)
+            }
+        }
     }
 
     private val loggedContrastWarnings = mutableSetOf<String>()
