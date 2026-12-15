@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
 import android.util.Log
@@ -90,12 +91,17 @@ internal class PaymentActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val sheetDark = sheetAppearance().dark
-        val barStyle = if (sheetDark) {
+        val statusBarStyle = if (sheetDark) {
             SystemBarStyle.dark(Color.TRANSPARENT)
         } else {
             SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         }
-        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+        val navigationBarStyle = when {
+            sheetDark -> SystemBarStyle.dark(Color.TRANSPARENT)
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.O -> SystemBarStyle.dark(Color.argb(0x80, 0, 0, 0))
+            else -> SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = statusBarStyle, navigationBarStyle = navigationBarStyle)
 
         // FLAG_SECURE also stops the platform saving a recents snapshot of the card form.
         window.setFlags(
