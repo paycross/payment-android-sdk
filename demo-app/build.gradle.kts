@@ -58,7 +58,7 @@ dependencies {
 }
 
 tasks.register("checkConsumerRules") {
-    val mapping = layout.buildDirectory.file("outputs/mapping/release/mapping.txt")
+    val mapping = layout.buildDirectory.file("intermediates/mapping/release/minifyReleaseWithR8/mapping.txt")
     val kept = listOf(
         "com.paycross.sdk.PayCrossResult\$Success", "com.paycross.sdk.PayCrossResult\$Failure",
         "com.paycross.sdk.PayCrossResult\$Pending", "com.paycross.sdk.PayCrossResult\$Cancelled",
