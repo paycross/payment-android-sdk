@@ -285,7 +285,7 @@ private fun PaymentScreen(
                 ThreeDsWebView(
                     action = challenge.action,
                     onComplete = { viewModel.clearThreeDs() },
-                    onError = { /* Continue polling, will fail eventually */ },
+                    onError = { viewModel.onThreeDsLoadFailed() },
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag(TestTags.THREE_DS)
@@ -329,7 +329,7 @@ private fun PaymentScreen(
             ThreeDsWebView(
                 action = it.action,
                 onComplete = { viewModel.clearThreeDs() },
-                onError = { viewModel.clearThreeDs() },
+                onError = { viewModel.onThreeDsLoadFailed() },
                 modifier = Modifier
                     .size(1.dp)
                     .alpha(0f)

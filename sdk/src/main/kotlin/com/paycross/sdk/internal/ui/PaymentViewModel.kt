@@ -456,6 +456,31 @@ internal class PaymentViewModel(
         _uiState.update { it.copy(threeDs = null) }
     }
 
+    fun onThreeDsLoadFailed() {
+        var wasChallenge = false
+        _uiState.update {
+            wasChallenge = it.threeDs?.isChallenge == true
+            it.copy(threeDs = null)
+        }
+        if (!wasChallenge) return
+        val id = transactionId ?: lastTransactionId ?: return
+        pollJob?.cancel()
+        viewModelScope.launch(dispatcher) {
+            val settled = try {
+                handleStatus(repository.getStatus(id))
+            } catch (e: IOException) {
+                false
+            } catch (e: HttpException) {
+                false
+            }
+            if (!settled) {
+                _uiState.update {
+                    it.copy(isLoading = false, threeDs = null, result = PayCrossResult.Pending(id, PendingReason.SERVER_VERIFY))
+                }
+            }
+        }
+    }
+
     companion object {
         private const val KEY_SESSION_TOKEN = "session_token"
         private const val KEY_TRANSACTION_ID = "transaction_id"

@@ -54,4 +54,13 @@ class ThreeDsFormTest {
         assertFalse(isReturnUrl("https://evil-pay-cross.com/phish"))
         assertFalse(isReturnUrl("not a url"))
     }
+
+    @Test
+    fun `ssl error ends the flow only for a main-frame host`() {
+        val mainFrame = listOf("https://acs.bank.com/c")
+        assertTrue(isMainFrameSslError("https://acs.bank.com/c", mainFrame))
+        assertTrue(isMainFrameSslError("https://ACS.bank.com/x", mainFrame))
+        assertFalse(isMainFrameSslError("https://cdn.metrics.example/p.js", mainFrame))
+        assertFalse(isMainFrameSslError("not a url", mainFrame))
+    }
 }

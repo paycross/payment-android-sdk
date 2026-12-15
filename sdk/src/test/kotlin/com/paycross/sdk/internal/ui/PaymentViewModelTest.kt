@@ -799,6 +799,85 @@ class PaymentViewModelTest {
     }
 
     @Test
+    fun `challenge load failure ends the flow with Pending and stops polling`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = "tx-40")
+        coEvery { repository.getStatus("tx-40") } returns
+            StatusResponse("tx-40", "threeds_challenge", null, null, challengeAction(), null)
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceTimeBy(FIRST_POLL_MS)
+        dispatcher.scheduler.runCurrent()
+        assertTrue(vm.uiState.value.threeDs?.isChallenge == true)
+
+        vm.onThreeDsLoadFailed()
+        dispatcher.scheduler.runCurrent()
+
+        assertEquals(PayCrossResult.Pending("tx-40", PendingReason.SERVER_VERIFY), vm.uiState.value.result)
+        assertNull(vm.uiState.value.threeDs)
+        assertFalse(vm.uiState.value.isLoading)
+
+        advanceTimeBy(FORM_SETTLE_MS)
+        coVerify(exactly = 2) { repository.getStatus("tx-40") }
+    }
+
+    @Test
+    fun `the final status check decides before Pending`() = runTest(dispatcher.scheduler) {
+        val success = finishChallengeWith(StatusResponse("tx-41", "success", 9999, "EUR", null, null))
+        assertEquals(9999L, (success.uiState.value.result as PayCrossResult.Success).amount)
+        assertFalse(success.uiState.value.isLoading)
+
+        val retry = finishChallengeWith(StatusResponse("tx-41", "failed", null, null, null, "retry"))
+        assertNull(retry.uiState.value.result)
+        assertNotNull(retry.uiState.value.error)
+        assertNull(retry.uiState.value.threeDs)
+        assertFalse(retry.uiState.value.isLoading)
+    }
+
+    private fun TestScope.finishChallengeWith(finalStatus: StatusResponse): PaymentViewModel {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = "tx-41")
+        coEvery { repository.getStatus("tx-41") } returns
+            StatusResponse("tx-41", "threeds_challenge", null, null, challengeAction(), null) andThen
+            finalStatus
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceTimeBy(FIRST_POLL_MS)
+        testScheduler.runCurrent()
+
+        vm.onThreeDsLoadFailed()
+        testScheduler.runCurrent()
+        return vm
+    }
+
+    @Test
+    fun `fingerprint load failure keeps the flow going`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = "tx-42")
+        val action = ThreeDsAction("https://acs.bank.com/3ds/method", "POST", mapOf("threeDSMethodData" to "abc"))
+        coEvery { repository.getStatus("tx-42") } returns
+            StatusResponse("tx-42", "threeds_fingerprint", null, null, action, null) andThen
+            StatusResponse("tx-42", "success", 9999, "EUR", null, null)
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceTimeBy(FIRST_POLL_MS)
+        dispatcher.scheduler.runCurrent()
+        assertTrue(vm.uiState.value.threeDs?.isChallenge == false)
+
+        vm.onThreeDsLoadFailed()
+        dispatcher.scheduler.runCurrent()
+        assertNull(vm.uiState.value.threeDs)
+        assertNull(vm.uiState.value.result)
+
+        advanceTimeBy(2_500)
+        dispatcher.scheduler.runCurrent()
+        assertTrue(vm.uiState.value.result is PayCrossResult.Success)
+    }
+
+    @Test
     fun `a second confirm for the same card is ignored until the first returns`() =
         runTest(dispatcher.scheduler) {
             coEvery { repository.getSession(any(), any()) } returns sessionResponse(
