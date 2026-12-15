@@ -1,5 +1,10 @@
 package com.paycross.sdk.internal.ui
 
+import android.net.http.SslError
+import android.webkit.SslErrorHandler
+import android.webkit.WebView
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -62,5 +67,29 @@ class ThreeDsFormTest {
         assertTrue(isMainFrameSslError("https://ACS.bank.com/x", mainFrame))
         assertFalse(isMainFrameSslError("https://cdn.metrics.example/p.js", mainFrame))
         assertFalse(isMainFrameSslError("not a url", mainFrame))
+    }
+
+    @Test
+    fun `ssl error on a blank or empty url is not reported`() {
+        val mainFrame = listOf("https://acs.bank.com/c", "about:blank")
+        assertFalse(isMainFrameSslError("about:blank", mainFrame))
+        assertFalse(isMainFrameSslError("", mainFrame))
+    }
+
+    @Test
+    fun `ssl error on a page reached by redirect is reported`() {
+        var error: String? = null
+        val client = createWebViewClient(
+            actionUrl = "https://acs.bank.com/c",
+            onComplete = {},
+            onError = { error = it }
+        )
+        val view = mockk<WebView>(relaxed = true)
+        val handler = mockk<SslErrorHandler>(relaxed = true)
+        val sslError = mockk<SslError>(relaxed = true)
+        every { sslError.url } returns "https://redirected.bank.net/3ds/step"
+        client.onPageStarted(view, "https://redirected.bank.net/3ds", null)
+        client.onReceivedSslError(view, handler, sslError)
+        assertEquals("SSL certificate error", error)
     }
 }

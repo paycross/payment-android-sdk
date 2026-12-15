@@ -95,7 +95,7 @@ private fun WebView.configureSecureSettings() {
     }
 }
 
-private fun createWebViewClient(
+internal fun createWebViewClient(
     actionUrl: String,
     onComplete: () -> Unit,
     onError: (String) -> Unit
