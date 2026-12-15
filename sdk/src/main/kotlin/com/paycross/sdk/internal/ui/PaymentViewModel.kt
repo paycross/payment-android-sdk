@@ -25,6 +25,7 @@ import com.paycross.sdk.internal.util.BrowserInfoProvider
 import com.paycross.sdk.internal.util.IdempotencyKey
 import com.paycross.sdk.internal.util.UiText
 import com.paycross.sdk.internal.wallet.GooglePayRequests
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -305,6 +306,13 @@ internal class PaymentViewModel(
                     it.copy(isLoading = false, error = SUBMISSION_FAILED)
                 }
                 return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(isLoading = false, error = SUBMISSION_FAILED)
+                }
+                return
             }
 
             when {
@@ -472,6 +480,10 @@ internal class PaymentViewModel(
             } catch (e: IOException) {
                 false
             } catch (e: HttpException) {
+                false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 false
             }
             if (!settled) {

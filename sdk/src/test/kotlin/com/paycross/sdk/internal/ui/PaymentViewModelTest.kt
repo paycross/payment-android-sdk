@@ -858,6 +858,27 @@ class PaymentViewModelTest {
         assertFalse(retry.uiState.value.isLoading)
     }
 
+    @Test
+    fun `a runtime failure on the final status check ends Pending and re-enables the pay button`() =
+        runTest(dispatcher.scheduler) {
+            coEvery { repository.getSession(any(), any()) } returns
+                sessionResponse(status = "open", latestTransactionId = "tx-42")
+            coEvery { repository.getStatus("tx-42") } returns
+                StatusResponse("tx-42", "threeds_challenge", null, null, challengeAction(), null) andThenThrows
+                RuntimeException("boom")
+
+            val vm = viewModel()
+            vm.initialize(token)
+            advanceTimeBy(FIRST_POLL_MS)
+            dispatcher.scheduler.runCurrent()
+
+            vm.onThreeDsLoadFailed()
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(PayCrossResult.Pending("tx-42", PendingReason.SERVER_VERIFY), vm.uiState.value.result)
+            assertFalse(vm.uiState.value.isLoading)
+        }
+
     private fun TestScope.finishChallengeWith(finalStatus: StatusResponse): PaymentViewModel {
         coEvery { repository.getSession(any(), any()) } returns
             sessionResponse(status = "open", latestTransactionId = "tx-41")
@@ -1025,6 +1046,23 @@ class PaymentViewModelTest {
                 resource(R.string.paycross_error_submission_failed),
                 vm.uiState.value.error
             )
+        }
+
+    @Test
+    fun `a runtime failure on submit names the submission-failed string and re-enables the pay button`() =
+        runTest(dispatcher.scheduler) {
+            coEvery { repository.getSession(any(), any()) } returns
+                sessionResponse(status = "open", latestTransactionId = null)
+            coEvery { repository.submitCard(any(), any()) } throws RuntimeException("boom")
+
+            val vm = viewModel()
+            vm.initialize(token)
+            advanceTimeBy(FORM_SETTLE_MS)
+            vm.submitCard(context, newCard(), emptyMap())
+            advanceTimeBy(FORM_SETTLE_MS)
+
+            assertEquals(resource(R.string.paycross_error_submission_failed), vm.uiState.value.error)
+            assertFalse(vm.uiState.value.isLoading)
         }
 
     @Test
