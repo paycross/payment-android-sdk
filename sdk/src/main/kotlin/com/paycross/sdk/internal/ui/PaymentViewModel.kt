@@ -29,6 +29,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -473,8 +474,8 @@ internal class PaymentViewModel(
         }
         if (!wasChallenge) return
         val id = transactionId ?: lastTransactionId ?: return
-        pollJob?.cancel()
         viewModelScope.launch(dispatcher) {
+            pollJob?.cancelAndJoin()
             val settled = try {
                 handleStatus(repository.getStatus(id))
             } catch (e: IOException) {
@@ -488,7 +489,8 @@ internal class PaymentViewModel(
             }
             if (!settled) {
                 _uiState.update {
-                    it.copy(isLoading = false, threeDs = null, result = PayCrossResult.Pending(id, PendingReason.SERVER_VERIFY))
+                    if (it.result != null) it
+                    else it.copy(isLoading = false, threeDs = null, result = PayCrossResult.Pending(id, PendingReason.SERVER_VERIFY))
                 }
             }
         }

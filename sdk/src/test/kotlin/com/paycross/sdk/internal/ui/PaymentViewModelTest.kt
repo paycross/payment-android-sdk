@@ -20,12 +20,16 @@ import com.paycross.sdk.internal.repository.PaymentRepository
 import com.paycross.sdk.internal.repository.RemoveSavedCardResult
 import com.paycross.sdk.internal.util.UiText
 import io.mockk.clearMocks
+import io.mockk.coAnswers
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -41,6 +45,7 @@ import org.junit.Test
 import retrofit2.HttpException
 import retrofit2.Response
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PaymentViewModelTest {
@@ -878,6 +883,34 @@ class PaymentViewModelTest {
             assertEquals(PayCrossResult.Pending("tx-42", PendingReason.SERVER_VERIFY), vm.uiState.value.result)
             assertFalse(vm.uiState.value.isLoading)
         }
+
+    @Test
+    fun `a backend success during a failed 3DS load outranks the local fallback`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = "tx-50")
+        lateinit var vm: PaymentViewModel
+        val polls = AtomicInteger()
+        coEvery { repository.getStatus("tx-50") } coAnswers {
+            when (polls.incrementAndGet()) {
+                1 -> StatusResponse("tx-50", "threeds_challenge", null, null, challengeAction(), null)
+                2 -> {
+                    vm.onThreeDsLoadFailed()
+                    StatusResponse("tx-50", "success", 9999, "EUR", null, null)
+                }
+                else -> throw IOException("down")
+            }
+        }
+
+        vm = viewModel()
+        val results = mutableListOf<PayCrossResult>()
+        backgroundScope.launch { vm.uiState.map { it.result }.filterNotNull().collect { results += it } }
+        dispatcher.scheduler.runCurrent()
+        vm.initialize(token)
+        advanceUntilIdle()
+
+        assertEquals(1, results.size)
+        assertEquals(9999L, (results.single() as PayCrossResult.Success).amount)
+    }
 
     private fun TestScope.finishChallengeWith(finalStatus: StatusResponse): PaymentViewModel {
         coEvery { repository.getSession(any(), any()) } returns
