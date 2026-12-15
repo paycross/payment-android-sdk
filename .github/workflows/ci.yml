@@ -56,8 +56,12 @@ jobs:
 
   # Only automated check that the hidden 3DS fingerprint WebView runs; it renders at 1dp and alpha 0.
   instrumented:
-    name: Instrumented (emulator)
+    name: Instrumented (emulator, API ${{ matrix.api-level }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [34, 36]
     steps:
       - uses: actions/checkout@v7
 
@@ -78,20 +82,35 @@ jobs:
 
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api-level }}
           target: google_apis
           arch: x86_64
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim
           disable-animations: true
-          script: ./gradlew :sdk:connectedDebugAndroidTest
+          script: |
+            status=0
+            ./gradlew :sdk:connectedDebugAndroidTest || status=$?
+            mkdir -p sheet-screenshots
+            for f in $(adb shell find /sdcard/Android/data -path '*/files/sheet-*.png' | tr -d '\r'); do
+              adb pull "$f" sheet-screenshots/
+            done
+            exit $status
 
       - name: Upload instrumented test report
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: instrumented-report
+          name: instrumented-report-api-${{ matrix.api-level }}
           path: sdk/build/reports/androidTests/**
+          if-no-files-found: warn
+
+      - name: Upload sheet screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sheet-screenshots-api-${{ matrix.api-level }}
+          path: sheet-screenshots/**
           if-no-files-found: warn
 
   # Checks consumer-visible properties that the build does not fail on.
