@@ -314,8 +314,15 @@ class CardFormAccessibilityContractTest {
                 val action = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
                 action?.invoke(layouts)
                 layouts.forEach { layout ->
-                    assertFalse("${node.describe()} overflows its height", layout.didOverflowHeight)
-                    assertFalse("${node.describe()} overflows its width", layout.didOverflowWidth)
+                    val numbers = "layout size ${layout.size.width}x${layout.size.height}, " +
+                        "multiParagraph ${layout.multiParagraph.width}x${layout.multiParagraph.height}, " +
+                        "constraints ${layout.layoutInput.constraints}, " +
+                        "maxLines ${layout.layoutInput.maxLines}, " +
+                        "softWrap ${layout.layoutInput.softWrap}, " +
+                        "overflow ${layout.layoutInput.overflow}, " +
+                        "boundsInRoot ${node.boundsInRoot}"
+                    assertFalse("${node.describe()} overflows its height ($numbers)", layout.didOverflowHeight)
+                    assertFalse("${node.describe()} overflows its width ($numbers)", layout.didOverflowWidth)
                 }
             }
             val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
