@@ -11,7 +11,7 @@ Releases before 0.3.2 predate this file; they are recorded as `v*` git tags.
 
 ### Fixed
 
-- **The payment sheet keeps its Pay button and fields clear of the system bars, the display cutout and the keyboard.** On Android 15 the sheet is drawn edge to edge, so the Pay button could sit under the navigation bar and the keyboard could cover the focused field. The content is now padded for the safe drawing area, including the loading and result states.
+- **The payment sheet keeps its Pay button and fields clear of the system bars, the display cutout and the keyboard.** On Android 15 the sheet is drawn edge to edge, so the Pay button could sit under the navigation bar and the keyboard could cover the focused field. The content is now padded for the safe drawing area, including the loading state.
 
 ## [0.8.5] - 2026-09-10
 
