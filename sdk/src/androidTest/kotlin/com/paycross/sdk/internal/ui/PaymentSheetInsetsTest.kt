@@ -3,6 +3,7 @@ package com.paycross.sdk.internal.ui
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -36,6 +37,7 @@ import org.junit.runner.RunWith
 private const val WAIT_MS = 10_000L
 private const val SHOW_IME_WITH_HARD_KEYBOARD = "show_ime_with_hard_keyboard"
 private const val SCREENSHOT_DIR = "/data/local/tmp/paycross-shots"
+private val INPUT_METHOD_STATE = Regex("mInputShown|mCurMethodId|mShowRequested")
 
 @RunWith(AndroidJUnit4::class)
 class PaymentSheetInsetsTest {
@@ -144,8 +146,9 @@ class PaymentSheetInsetsTest {
     }
 
     private fun openKeyboardOnCardNumber() {
+        compose.waitForIdle()
         compose.onNodeWithTag(TestTags.CARD_NUMBER).performClick()
-        compose.runOnUiThread { WindowInsetsControllerCompat(activity.window, activity.window.decorView).show(WindowInsetsCompat.Type.ime()) }
+        scenario.onActivity { WindowInsetsControllerCompat(it.window, it.window.decorView).show(WindowInsetsCompat.Type.ime()) }
         awaitKeyboardSettled()
     }
 
@@ -156,10 +159,19 @@ class PaymentSheetInsetsTest {
             compose.waitForIdle()
             val current = imeHeight()
             if (current > 0 && current == previous) return
-            check(System.currentTimeMillis() < deadline) { "keyboard did not settle within $WAIT_MS ms" }
+            check(System.currentTimeMillis() < deadline) {
+                "keyboard did not settle within $WAIT_MS ms: imeBottom=$current, " +
+                    "cardNumberFocused=${cardNumberFocused()}, input_method=${inputMethodState()}"
+            }
             previous = current
         }
     }
+
+    private fun cardNumberFocused(): Boolean? =
+        compose.onNodeWithTag(TestTags.CARD_NUMBER).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused)
+
+    private fun inputMethodState(): List<String> =
+        shell("dumpsys input_method").lines().filter { INPUT_METHOD_STATE.containsMatchIn(it) }
 
     private fun insideSafeDrawing(tag: String): Boolean {
         val window = compose.onRoot().fetchSemanticsNode().boundsInWindow
