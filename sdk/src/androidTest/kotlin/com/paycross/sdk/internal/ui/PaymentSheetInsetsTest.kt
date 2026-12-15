@@ -4,6 +4,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
+import android.util.Log
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -35,6 +36,7 @@ import java.io.File
 
 private const val WAIT_MS = 10_000L
 private const val SCREENSHOT_DIR = "paycross-shots"
+private const val TAG = "PaymentSheetInsetsTest"
 
 @RunWith(AndroidJUnit4::class)
 class PaymentSheetInsetsTest {
@@ -119,8 +121,10 @@ class PaymentSheetInsetsTest {
     }
 
     private fun captureScreenshot(name: String) {
-        val shot = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()) {
-            "uiAutomation.takeScreenshot() returned null on API ${Build.VERSION.SDK_INT}"
+        val shot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        if (shot == null) {
+            Log.w(TAG, "not saving $name: uiAutomation.takeScreenshot() returned null on API ${Build.VERSION.SDK_INT}")
+            return
         }
         val context = InstrumentationRegistry.getInstrumentation().context
         val dir = checkNotNull(context.getExternalFilesDir(SCREENSHOT_DIR)) {
