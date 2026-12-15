@@ -2,6 +2,7 @@ package com.paycross.sdk.internal.ui
 
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -84,12 +85,14 @@ class PaymentSheetInsetsTest {
     @Test
     fun sheetStaysInsideSafeDrawingWithKeyboardClosed() {
         awaitSheet()
+        captureScreenshot("sheet-keyboard-closed.png")
         assertSheetInsideSafeDrawing()
     }
 
     @Test
     fun sheetStaysInsideSafeDrawingWithKeyboardOpen() {
         awaitSheet()
+        captureScreenshot("sheet-keyboard-closed.png")
         openKeyboardOnCardNumber()
 
         compose.waitUntil(WAIT_MS) { insideSafeDrawing(TestTags.CARD_NUMBER) }
@@ -100,16 +103,9 @@ class PaymentSheetInsetsTest {
     fun savesSheetScreenshotsWithKeyboardClosedAndOpen() {
         awaitSheet()
         compose.waitForIdle()
-        shell("mkdir -p $SCREENSHOT_DIR")
-        val closed = "$SCREENSHOT_DIR/sheet-keyboard-closed.png"
-        val open = "$SCREENSHOT_DIR/sheet-keyboard-open.png"
-
-        shell("screencap -p $closed")
+        captureScreenshot("sheet-keyboard-closed.png")
         openKeyboardOnCardNumber()
-        shell("screencap -p $open")
-
-        assertTrue(shell("test -s $closed && echo present") == "present")
-        assertTrue(shell("test -s $open && echo present") == "present")
+        captureScreenshot("sheet-keyboard-open.png")
     }
 
     @Test
@@ -118,16 +114,12 @@ class PaymentSheetInsetsTest {
         scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
         compose.waitUntil(WAIT_MS) { refreshActivityIsLandscape() }
         awaitSheet()
+        captureScreenshot("sheet-landscape-keyboard-closed.png")
         openKeyboardOnCardNumber()
 
         compose.waitUntil(WAIT_MS) { insideSafeDrawing(TestTags.CARD_NUMBER) }
         assertSheetInsideSafeDrawing()
-        shell("mkdir -p $SCREENSHOT_DIR")
-        val landscape = "$SCREENSHOT_DIR/sheet-landscape-keyboard-open.png"
-
-        shell("screencap -p $landscape")
-
-        assertTrue(shell("test -s $landscape && echo present") == "present")
+        captureScreenshot("sheet-landscape-keyboard-open.png")
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -194,6 +186,21 @@ class PaymentSheetInsetsTest {
         ViewCompat.getRootWindowInsets(activity.window.decorView)
             ?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
     }
+
+    private fun captureScreenshot(name: String) {
+        val path = "$SCREENSHOT_DIR/$name"
+        shell("mkdir -p $SCREENSHOT_DIR")
+        shell("screencap -p $path")
+        if (!hasContent(path)) {
+            compose.waitForIdle()
+            shell("screencap -p $path")
+        }
+        check(hasContent(path)) {
+            "screenshot $path is empty on API ${Build.VERSION.SDK_INT}: ${shell("ls -l $path 2>&1")}"
+        }
+    }
+
+    private fun hasContent(path: String): Boolean = shell("test -s $path && echo present") == "present"
 
     private fun shell(command: String): String =
         InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).use { descriptor ->
