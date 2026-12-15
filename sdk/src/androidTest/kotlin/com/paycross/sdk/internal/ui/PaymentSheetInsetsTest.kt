@@ -1,5 +1,7 @@
 package com.paycross.sdk.internal.ui
 
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -105,8 +107,31 @@ class PaymentSheetInsetsTest {
         assertTrue(shell("test -s $open && echo present") == "present")
     }
 
+    @Test
+    fun sheetStaysInsideSafeDrawingInLandscapeWithKeyboardOpen() {
+        awaitSheet()
+        scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        compose.waitUntil(WAIT_MS) { refreshActivityIsLandscape() }
+        awaitSheet()
+        openKeyboardOnCardNumber()
+
+        compose.waitUntil(WAIT_MS) { insideSafeDrawing(TestTags.CARD_NUMBER) }
+        assertSheetInsideSafeDrawing()
+        shell("mkdir -p $SCREENSHOT_DIR")
+        val landscape = "$SCREENSHOT_DIR/sheet-landscape-keyboard-open.png"
+
+        shell("screencap -p $landscape")
+
+        assertTrue(shell("test -s $landscape && echo present") == "present")
+    }
+
     private fun awaitSheet() {
         compose.waitUntilExactlyOneExists(hasTestTag(TestTags.PAY_BUTTON), WAIT_MS)
+    }
+
+    private fun refreshActivityIsLandscape(): Boolean {
+        scenario.onActivity { activity = it }
+        return activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     }
 
     private fun assertSheetInsideSafeDrawing() {
