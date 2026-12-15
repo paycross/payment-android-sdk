@@ -3,6 +3,7 @@ package com.paycross.sdk
 import androidx.annotation.ColorInt
 import androidx.annotation.VisibleForTesting
 import com.paycross.sdk.internal.api.ApiClient
+import com.paycross.sdk.internal.api.ClientIdentity
 
 internal data class PayCrossConfig(
     val environment: PayCrossEnvironment,
@@ -89,4 +90,24 @@ object PayCross {
         config = null
         ApiClient.reset()
     }
+}
+
+/**
+ * Marks the registration of a wrapper SDK, such as the PayCross Flutter plugin. Merchant apps must not use it.
+ */
+@RequiresOptIn(level = RequiresOptIn.Level.ERROR, message = "Reserved for PayCross wrapper SDKs. Merchant apps must not call it.")
+@Retention(AnnotationRetention.BINARY)
+@Target(AnnotationTarget.FUNCTION)
+annotation class PayCrossWrapperApi
+
+/**
+ * Names the wrapper SDK that hosts this SDK, so PayCross can tell its traffic apart. Only wrapper SDKs call it.
+ * Call it once at start-up, before or after [PayCross.init]. The last valid call wins.
+ *
+ * @param name A letter, then up to 23 letters or digits, for example "Flutter".
+ * @param version Up to 32 letters, digits, dots, plus signs or hyphens, starting with a letter or digit, for example "0.9.0". An invalid name or version is ignored: nothing is thrown and the previous registration stays.
+ */
+@PayCrossWrapperApi
+fun PayCross.registerWrapper(name: String, version: String) {
+    ClientIdentity.register(name, version)
 }
