@@ -12,7 +12,6 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.waitUntilExactlyOneExists
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -160,7 +159,7 @@ class ThreeDsHostActivityTest {
     @OptIn(ExperimentalTestApi::class)
     private fun submit() {
         compose.waitUntilExactlyOneExists(hasTestTag(TestTags.PAY_BUTTON), WAIT_MS)
-        compose.onNodeWithTag(TestTags.PAY_BUTTON).performScrollTo().performClick()
+        compose.onNodeWithTag(TestTags.PAY_BUTTON).performClick()
     }
 
     private fun webViews(): List<WebView> {

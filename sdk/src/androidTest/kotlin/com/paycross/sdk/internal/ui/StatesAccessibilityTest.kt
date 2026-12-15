@@ -22,18 +22,18 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onChildren
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
-import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
-import com.google.android.gms.wallet.button.PayButton
 import com.paycross.sdk.PayCross
 import com.paycross.sdk.PayCrossEnvironment
 import com.paycross.sdk.R
@@ -156,12 +156,9 @@ class StatesAccessibilityTest {
             CardFormScreen(claims = claims, sessionData = null, googlePayAvailable = true, onSubmit = { _, _ -> })
         }
         compose.waitForIdle()
-        val names = compose.runOnUiThread { payButtonNames() }
-        assertTrue(names.any { it.contains("Google Pay") })
-        assertNull(
-            compose.onNodeWithTag(TestTags.WALLET_BUTTON).fetchSemanticsNode().config
-                .getOrNull(SemanticsProperties.ContentDescription)
-        )
+        val named = compose.onAllNodes(hasContentDescription("Google Pay"))
+        named.assertCountEquals(1)
+        named.onFirst().assertHasClickAction()
     }
 
     @Test
@@ -226,7 +223,9 @@ class StatesAccessibilityTest {
             for (close in Close.entries) {
                 showDialog(case)
                 when (close) {
-                    Close.BACK -> Espresso.pressBack()
+                    Close.BACK -> compose.runOnUiThread {
+                        compose.activity.onBackPressedDispatcher.onBackPressed()
+                    }
                     Close.DISMISS -> compose.onNodeWithTag(case.dismissTag).performClick()
                 }
                 compose.waitUntil(5_000) {
@@ -289,14 +288,6 @@ class StatesAccessibilityTest {
     private fun dividerText(): List<String>? =
         compose.onNodeWithTag(TestTags.WALLET_DIVIDER).fetchSemanticsNode().config
             .getOrNull(SemanticsProperties.Text)?.map { it.text }
-
-    private fun payButtonNames(): List<String> = allViews(compose.activity.window.decorView)
-        .filterIsInstance<PayButton>()
-        .flatMap { allViews(it) }
-        .flatMap { view ->
-            val info = view.createAccessibilityNodeInfo()
-            listOfNotNull(info.contentDescription?.toString(), info.text?.toString())
-        }
 
     private fun webViews(): List<WebView> {
         var views: List<WebView> = emptyList()

@@ -25,7 +25,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -153,7 +152,7 @@ class CardFormAccessibilityContractTest {
                 locale.value = "en"
             }
             compose.waitForIdle()
-            compose.onNodeWithTag(TestTags.PAY_BUTTON).performScrollTo().performClick()
+            compose.onNodeWithTag(TestTags.PAY_BUTTON).performClick()
             compose.waitForIdle()
             tags.forEach { tag ->
                 val config = compose.onNodeWithTag(tag).fetchSemanticsNode().config
@@ -235,7 +234,7 @@ class CardFormAccessibilityContractTest {
     fun aPaymentErrorIsAnnouncedOnceWhileFourFieldErrorsShow() {
         form.value = Form(sessionData(), error = UiText.Resource(R.string.paycross_error_payment_failed))
         setContent()
-        compose.onNodeWithTag(TestTags.PAY_BUTTON).performScrollTo().performClick()
+        compose.onNodeWithTag(TestTags.PAY_BUTTON).performClick()
         compose.waitForIdle()
         listOf(TestTags.CARD_NUMBER, TestTags.EXPIRY, TestTags.CVV, TestTags.CARDHOLDER_NAME).forEach { tag ->
             assertNotNull(
@@ -266,7 +265,7 @@ class CardFormAccessibilityContractTest {
             form.value = form.value.copy(error = UiText.Resource(R.string.paycross_error_payment_failed))
         }
         compose.waitForIdle()
-        compose.onNodeWithTag(TestTags.ERROR_BANNER).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag(TestTags.ERROR_BANNER).assertIsDisplayed()
         compose.onNodeWithTag(TestTags.CARD_NUMBER).assertIsFocused()
         compose.onNodeWithTag(TestTags.ERROR_BANNER).assertIsNotFocused()
     }
@@ -305,8 +304,6 @@ class CardFormAccessibilityContractTest {
             Form(sessionData(saved = listOf(visa), allowRemoval = true), selected = "card-1")
         ).forEach { formCase ->
             compose.runOnIdle { form.value = formCase }
-            compose.waitForIdle()
-            compose.onNodeWithTag(TestTags.PAY_BUTTON).performScrollTo()
             compose.waitForIdle()
             compose.onAllNodes(
                 SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),

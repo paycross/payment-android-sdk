@@ -8,6 +8,7 @@
     <string name="paycross_save_this_card">Enregistrer la carte pour une utilisation future</string>
     <string name="paycross_pay_amount">Payer %1$s</string>
     <string name="paycross_or_pay_with_card">Ou payer par carte</string>
+    <string name="paycross_google_pay_name">Google Pay</string>
     <!-- Three ASCII dots, not U+2026, to match the hosted checkout page. -->
     <string name="paycross_processing" tools:ignore="TypographyEllipsis">Traitement du paiement...</string>
     <string name="paycross_loading" tools:ignore="TypographyEllipsis">Chargement du paiement...</string>

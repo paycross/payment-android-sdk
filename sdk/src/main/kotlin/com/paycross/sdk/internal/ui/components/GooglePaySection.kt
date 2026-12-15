@@ -17,6 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -55,13 +57,21 @@ internal fun GooglePaySection(
             .build()
     }
 
+    val googlePayName = pcStringResource(R.string.paycross_google_pay_name)
     Column(modifier = modifier.fillMaxWidth()) {
         // The Box holds the size and tag and propagates its constraints to the AndroidView inside it.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .testTag(TestTags.WALLET_BUTTON),
+                .testTag(TestTags.WALLET_BUTTON)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = googlePayName
+                    onClick(action = {
+                        currentOnClick()
+                        true
+                    })
+                },
             propagateMinConstraints = true
         ) {
             AndroidView(
