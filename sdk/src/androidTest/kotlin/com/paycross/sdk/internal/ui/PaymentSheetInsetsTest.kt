@@ -12,6 +12,7 @@ import androidx.compose.ui.test.waitUntilExactlyOneExists
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -142,6 +143,7 @@ class PaymentSheetInsetsTest {
 
     private fun openKeyboardOnCardNumber() {
         compose.onNodeWithTag(TestTags.CARD_NUMBER).performClick()
+        compose.runOnUiThread { WindowInsetsControllerCompat(activity.window, activity.window.decorView).show(WindowInsetsCompat.Type.ime()) }
         awaitKeyboardSettled()
     }
 
