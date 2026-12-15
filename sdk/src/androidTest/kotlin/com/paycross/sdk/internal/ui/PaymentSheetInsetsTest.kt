@@ -10,10 +10,12 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.waitUntilExactlyOneExists
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -73,6 +75,7 @@ class PaymentSheetInsetsTest {
     fun sheetStaysInsideSafeDrawingWithKeyboardClosed() {
         awaitSheet()
         captureScreenshot("sheet-keyboard-closed.png")
+        scrollSheetIntoView()
         assertSheetInsideSafeDrawing()
     }
 
@@ -82,8 +85,11 @@ class PaymentSheetInsetsTest {
         scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
         compose.waitUntil(WAIT_MS) { refreshActivityIsLandscape() }
         awaitSheet()
+        closeKeyboard()
+        awaitImeHidden()
         captureScreenshot("sheet-landscape-keyboard-closed.png")
 
+        scrollSheetIntoView()
         runCatching { compose.waitUntil(WAIT_MS) { insideSafeDrawing(TestTags.CARD_NUMBER) } }
         assertSheetInsideSafeDrawing()
     }
@@ -98,10 +104,39 @@ class PaymentSheetInsetsTest {
         return activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     }
 
+    private fun closeKeyboard() {
+        scenario.onActivity {
+            WindowInsetsControllerCompat(it.window, it.window.decorView).hide(WindowInsetsCompat.Type.ime())
+        }
+    }
+
+    private fun awaitImeHidden() {
+        val hidden = runCatching { compose.waitUntil(WAIT_MS) { imeInsets().bottom == 0 } }
+        assertTrue("IME still shown after ${WAIT_MS}ms: ime=${imeInsets()}", hidden.isSuccess)
+    }
+
+    private fun imeInsets(): Insets = compose.runOnUiThread {
+        ViewCompat.getRootWindowInsets(activity.window.decorView)
+            ?.getInsets(WindowInsetsCompat.Type.ime()) ?: Insets.NONE
+    }
+
+    private fun scrollSheetIntoView() {
+        listOf(TestTags.AMOUNT, TestTags.CARD_NUMBER).forEach { tag ->
+            compose.onNodeWithTag(tag).performScrollTo()
+        }
+        compose.waitForIdle()
+    }
+
     private fun assertSheetInsideSafeDrawing() {
         listOf(TestTags.AMOUNT, TestTags.CARD_NUMBER, TestTags.PAY_BUTTON).forEach { tag ->
+            assertTrue("$tag not laid out: ${boundsReport(tag)}", laidOut(tag))
             assertTrue("$tag inside safe drawing: ${boundsReport(tag)}", insideSafeDrawing(tag))
         }
+    }
+
+    private fun laidOut(tag: String): Boolean {
+        val node = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow
+        return node.width > 0f && node.height > 0f
     }
 
     private fun insideSafeDrawing(tag: String): Boolean {
