@@ -1,26 +1,27 @@
 package com.paycross.sdk.internal.ui
 
 import android.os.ParcelFileDescriptor
-import android.view.WindowManager
-import androidx.activity.ComponentActivity
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.waitUntilExactlyOneExists
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.paycross.sdk.PayCross
 import com.paycross.sdk.PayCrossEnvironment
-import com.paycross.sdk.internal.api.JwtClaims
 import com.paycross.sdk.internal.api.models.FieldDefinition
 import com.paycross.sdk.internal.api.models.FieldGroup
 import com.paycross.sdk.internal.api.models.SaveCardConfig
 import com.paycross.sdk.internal.api.models.SavedCardsConfig
 import com.paycross.sdk.internal.api.models.SessionData
+import com.paycross.sdk.internal.api.models.SessionResponse
+import com.paycross.sdk.internal.repository.PaymentRepository
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -36,33 +37,34 @@ private const val SCREENSHOT_DIR = "/data/local/tmp/paycross-shots"
 class PaymentSheetInsetsTest {
 
     @get:Rule
-    val compose = createAndroidComposeRule<ComponentActivity>()
+    val compose = createEmptyComposeRule()
 
-    private val claims = JwtClaims(
-        sessionId = "session-123",
-        merchantId = "merchant-456",
-        customerId = "customer-1",
-        brandingId = null,
-        amount = 1234,
-        currency = "EUR",
-        expiresAt = null
-    )
+    private val token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzZXNzaW9uLTEyMyIsIm1lcmNoYW50IjoibWVyY2hhbnQtNDU2IiwiYW1vdW50Ijo5OTk5LCJjdXJyZW5jeSI6IkVVUiIsImV4cCI6NDEwMjQ0NDgwMH0.sig" // WHY: fake unsigned JWT; gitleaks:allow
 
+    private lateinit var scenario: ActivityScenario<PaymentActivity>
+    private lateinit var activity: PaymentActivity
     private var savedImeSetting = "null"
 
     @Before
     fun setUp() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
         PayCross.init(environment = PayCrossEnvironment.STAGING)
-        compose.runOnUiThread {
-            compose.activity.enableEdgeToEdge()
-            compose.activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        PaymentRepositoryOverride.create = {
+            object : PaymentRepository() {
+                override suspend fun getSession(sessionId: String, sessionToken: String?): SessionResponse =
+                    SessionResponse("session-123", "open", null, sessionData())
+            }
         }
         savedImeSetting = shell("settings get secure $SHOW_IME_WITH_HARD_KEYBOARD")
         shell("settings put secure $SHOW_IME_WITH_HARD_KEYBOARD 1")
+        scenario = ActivityScenario.launch<PaymentActivity>(PaymentActivity.newIntent(context, token))
+        scenario.onActivity { activity = it }
     }
 
     @After
-    fun restoreKeyboardSetting() {
+    fun tearDown() {
+        scenario.close()
+        PaymentRepositoryOverride.create = null
         shell(
             if (savedImeSetting == "null") {
                 "settings delete secure $SHOW_IME_WITH_HARD_KEYBOARD"
@@ -73,18 +75,23 @@ class PaymentSheetInsetsTest {
     }
 
     @Test
-    fun payButtonAndFocusedFieldStayInsideSafeDrawingWithKeyboardOpen() {
-        showSheet()
+    fun sheetStaysInsideSafeDrawingWithKeyboardClosed() {
+        awaitSheet()
+        assertSheetInsideSafeDrawing()
+    }
+
+    @Test
+    fun sheetStaysInsideSafeDrawingWithKeyboardOpen() {
+        awaitSheet()
         openKeyboardOnCardNumber()
 
         compose.waitUntil(WAIT_MS) { insideSafeDrawing(TestTags.CARD_NUMBER) }
-        assertTrue("Pay button inside safe drawing", insideSafeDrawing(TestTags.PAY_BUTTON))
-        assertTrue("card number field inside safe drawing", insideSafeDrawing(TestTags.CARD_NUMBER))
+        assertSheetInsideSafeDrawing()
     }
 
     @Test
     fun savesSheetScreenshotsWithKeyboardClosedAndOpen() {
-        showSheet()
+        awaitSheet()
         compose.waitForIdle()
         shell("mkdir -p $SCREENSHOT_DIR")
         val closed = "$SCREENSHOT_DIR/sheet-keyboard-closed.png"
@@ -98,16 +105,13 @@ class PaymentSheetInsetsTest {
         assertTrue(shell("test -s $open && echo present") == "present")
     }
 
-    private fun showSheet() {
-        compose.setContent {
-            PaymentSheet {
-                CardFormScreen(
-                    claims = claims,
-                    sessionData = sessionData(),
-                    selectedSavedCardUuid = null,
-                    onSubmit = { _, _ -> }
-                )
-            }
+    private fun awaitSheet() {
+        compose.waitUntilExactlyOneExists(hasTestTag(TestTags.PAY_BUTTON), WAIT_MS)
+    }
+
+    private fun assertSheetInsideSafeDrawing() {
+        listOf(TestTags.AMOUNT, TestTags.CARD_NUMBER, TestTags.PAY_BUTTON).forEach { tag ->
+            assertTrue("$tag inside safe drawing", insideSafeDrawing(tag))
         }
     }
 
@@ -136,7 +140,7 @@ class PaymentSheetInsetsTest {
     }
 
     private fun safeDrawingPx(): Insets {
-        val insets = ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+        val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
         return requireNotNull(insets).getInsets(
             WindowInsetsCompat.Type.systemBars() or
                 WindowInsetsCompat.Type.displayCutout() or
@@ -145,7 +149,7 @@ class PaymentSheetInsetsTest {
     }
 
     private fun imeHeight(): Int = compose.runOnUiThread {
-        ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+        ViewCompat.getRootWindowInsets(activity.window.decorView)
             ?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
     }
 
