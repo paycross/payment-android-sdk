@@ -1,6 +1,5 @@
 package com.paycross.sdk.internal.ui
 
-import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -123,8 +122,7 @@ class ThreeDsHostActivityTest {
         launch()
         submit()
         compose.waitUntilExactlyOneExists(hasTestTag(TestTags.THREE_DS), WAIT_MS)
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        compose.waitForIdle()
+        pressSystemBack()
         compose.waitUntilExactlyOneExists(hasTestTag(TestTags.CANCEL_DIALOG), WAIT_MS)
         compose.onNodeWithTag(TestTags.CANCEL_DISMISS).performClick()
         compose.waitUntil(WAIT_MS) {

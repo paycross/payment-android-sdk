@@ -1,7 +1,6 @@
 package com.paycross.sdk.internal.ui
 
 import android.content.res.Resources
-import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -224,10 +223,7 @@ class StatesAccessibilityTest {
             for (close in Close.entries) {
                 showDialog(case)
                 when (close) {
-                    Close.BACK -> {
-                        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-                        compose.waitForIdle()
-                    }
+                    Close.BACK -> pressSystemBack()
                     Close.DISMISS -> compose.onNodeWithTag(case.dismissTag).performClick()
                 }
                 compose.waitUntil(5_000) {
