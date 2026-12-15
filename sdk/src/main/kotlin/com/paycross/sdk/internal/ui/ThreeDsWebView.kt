@@ -1,8 +1,11 @@
 package com.paycross.sdk.internal.ui
 
 import android.annotation.SuppressLint
+import android.graphics.Bitmap
 import android.net.http.SslError
 import android.webkit.SslErrorHandler
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -92,19 +95,24 @@ private fun WebView.configureSecureSettings() {
     }
 }
 
-private fun createWebViewClient(
+internal fun createWebViewClient(
     actionUrl: String,
     onComplete: () -> Unit,
     onError: (String) -> Unit
 ): WebViewClient {
+    val mainFrameUrls = mutableSetOf(actionUrl)
     return object : WebViewClient() {
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            mainFrameUrls += url
+        }
+
         override fun onReceivedSslError(
             view: WebView,
             handler: SslErrorHandler,
             error: SslError
         ) {
             handler.cancel()
-            onError("SSL certificate error")
+            if (isMainFrameSslError(error.url, mainFrameUrls)) onError("SSL certificate error")
         }
 
         override fun onPageFinished(view: WebView, url: String) {
@@ -115,11 +123,10 @@ private fun createWebViewClient(
 
         override fun onReceivedError(
             view: WebView,
-            errorCode: Int,
-            description: String,
-            failingUrl: String
+            request: WebResourceRequest,
+            error: WebResourceError
         ) {
-            onError(description)
+            if (request.isForMainFrame) onError(error.description.toString())
         }
     }
 }
@@ -135,6 +142,17 @@ internal fun isReturnUrl(url: String): Boolean {
         null
     } ?: return false
     return RETURN_HOSTS_SUFFIXES.any { host == it || host.endsWith(".$it") }
+}
+
+internal fun isMainFrameSslError(errorUrl: String, mainFrameUrls: Collection<String>): Boolean {
+    val host = hostOf(errorUrl) ?: return false
+    return mainFrameUrls.any { hostOf(it).equals(host, ignoreCase = true) }
+}
+
+private fun hostOf(url: String): String? = try {
+    URI(url).host
+} catch (e: java.net.URISyntaxException) {
+    null
 }
 
 internal fun encodeFormData(data: Map<String, String>?): String {

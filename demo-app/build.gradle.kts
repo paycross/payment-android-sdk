@@ -13,14 +13,15 @@ android {
     defaultConfig {
         applicationId = "com.paycross.demo"
         minSdk = 24
-        targetSdk = 34
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
 
@@ -54,4 +55,29 @@ dependencies {
     implementation("com.google.code.gson:gson:2.10.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+tasks.register("checkConsumerRules") {
+    val mapping = layout.buildDirectory.file("intermediates/mapping/release/minifyReleaseWithR8/mapping.txt")
+    val kept = listOf(
+        "com.paycross.sdk.PayCrossResult\$Success", "com.paycross.sdk.PayCrossResult\$Failure",
+        "com.paycross.sdk.PayCrossResult\$Pending", "com.paycross.sdk.PayCrossResult\$Cancelled",
+        "com.paycross.sdk.Recovery", "com.paycross.sdk.PendingReason",
+        "com.paycross.sdk.internal.api.models.StatusResponse", "com.paycross.sdk.internal.api.models.SessionResponse",
+        "com.paycross.sdk.internal.api.models.SubmitCardRequest", "com.paycross.sdk.internal.api.models.SubmitCardResponse"
+    )
+    dependsOn("minifyReleaseWithR8")
+    doLast {
+        val lines = mapping.get().asFile.readLines()
+        val problems = mutableListOf<String>()
+        for (cls in kept) {
+            val start = lines.indexOf("$cls -> $cls:")
+            if (start < 0) { problems += "$cls was renamed or removed"; continue }
+            lines.drop(start + 1).takeWhile { it.startsWith(" ") }.filter { " -> " in it && "(" !in it }.forEach {
+                val (decl, newName) = it.trim().split(" -> ")
+                if (decl.substringAfterLast(' ') != newName) problems += "$cls field $decl became $newName"
+            }
+        }
+        check(problems.isEmpty()) { problems.joinToString("\n") }
+    }
 }

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import com.google.gson.Gson
 import com.paycross.sdk.internal.api.models.FieldGroup
 import com.paycross.sdk.internal.api.models.SessionResponse
@@ -64,6 +65,7 @@ class SelectPromptContrastTest {
         """
     )
 
+    @SdkSuppress(minSdkVersion = 26)
     @Test
     fun aPromptIsDrawnMoreFaintlyThanAnAnswer() {
         renderGroups()

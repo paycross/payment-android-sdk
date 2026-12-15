@@ -26,6 +26,9 @@ jobs:
       - name: Assemble
         run: ./gradlew :sdk:assembleRelease
 
+      - name: Minified host build keeps the consumer rules
+        run: ./gradlew :demo-app:checkConsumerRules
+
       - name: Unit tests
         run: ./gradlew :sdk:testDebugUnitTest
 
@@ -56,8 +59,12 @@ jobs:
 
   # Only automated check that the hidden 3DS fingerprint WebView runs; it renders at 1dp and alpha 0.
   instrumented:
-    name: Instrumented (emulator)
+    name: Instrumented (emulator, API ${{ matrix.api-level }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [24, 34, 36]
     steps:
       - uses: actions/checkout@v7
 
@@ -78,20 +85,31 @@ jobs:
 
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api-level }}
           target: google_apis
           arch: x86_64
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim
           disable-animations: true
-          script: ./gradlew :sdk:connectedDebugAndroidTest
+          script: |
+            # The client runs 3-button navigation, and the overlay does not exist on every API.
+            adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton || true
+            ./gradlew :sdk:connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true; s=$?; mkdir -p sheet-screenshots; adb pull /sdcard/Android/data/com.paycross.sdk.test/files/paycross-shots sheet-screenshots/ || true; exit $s
 
       - name: Upload instrumented test report
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: instrumented-report
+          name: instrumented-report-api-${{ matrix.api-level }}
           path: sdk/build/reports/androidTests/**
+          if-no-files-found: warn
+
+      - name: Upload sheet screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sheet-screenshots-api-${{ matrix.api-level }}
+          path: sheet-screenshots/**
           if-no-files-found: warn
 
   # Checks consumer-visible properties that the build does not fail on.

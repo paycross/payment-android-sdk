@@ -21,8 +21,8 @@ internal sealed class RemoveSavedCardResult {
     data object Failed : RemoveSavedCardResult()
 }
 
-internal class PaymentRepository(private val api: PayCrossApi = ApiClient.get()) {
-    suspend fun getSession(sessionId: String, sessionToken: String?): SessionResponse {
+internal open class PaymentRepository(private val api: PayCrossApi = ApiClient.get()) {
+    open suspend fun getSession(sessionId: String, sessionToken: String?): SessionResponse {
         return api.getSession(sessionId, sessionToken?.let { "Bearer $it" })
     }
 

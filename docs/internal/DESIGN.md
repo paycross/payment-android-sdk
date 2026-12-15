@@ -478,7 +478,7 @@ enum class Recovery {
 enum class PendingReason {
     POLL_TIMEOUT,    // The SDK's own status poll reached its deadline
     RESULT_LOST,     // Produced only by the Flutter plugin, never natively
-    SERVER_VERIFY;   // The server said verify_before_retry on a failed status
+    SERVER_VERIFY;   // The server said verify_before_retry on a failed status, or the final status check after a 3DS page failed to load did not settle the payment
 
     // What crosses the platform boundary, shared verbatim with iOS and the
     // Flutter plugin: poll_timeout, result_lost, server_verify.
@@ -508,7 +508,7 @@ Only `RETRY` and `CHANGE_METHOD` re-arm the payment form (`recovery.isRetryable`
 |--------|-----------|--------------|-----------|
 | `POLL_TIMEOUT` | `poll_timeout` | "We could not confirm this payment" | The SDK's status poll reached its deadline without an outcome |
 | `RESULT_LOST` | `result_lost` | "We could not confirm this payment" | The result was produced but lost before reaching the host app. Flutter plugin only; the native SDK never returns it |
-| `SERVER_VERIFY` | `server_verify` | "We could not confirm this payment" | A failed status carried `recovery: verify_before_retry` |
+| `SERVER_VERIFY` | `server_verify` | "We could not confirm this payment" | A failed status carried `recovery: verify_before_retry`, or the final status check after a 3DS page failed to load did not settle the payment |
 
 None of these is a decline. The payment may have succeeded, so the merchant must
 check the transaction against `transactionId` before re-collecting.

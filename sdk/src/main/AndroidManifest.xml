@@ -11,6 +11,7 @@
         <activity
             android:name=".internal.ui.PaymentActivity"
             android:exported="false"
-            android:theme="@style/Theme.PayCross.Payment" />
+            android:theme="@style/Theme.PayCross.Payment"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

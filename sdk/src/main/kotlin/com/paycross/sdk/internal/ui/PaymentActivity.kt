@@ -4,22 +4,31 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
+import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +66,7 @@ import com.paycross.sdk.PayCross
 import com.paycross.sdk.PayCrossResult
 import com.paycross.sdk.R
 import com.paycross.sdk.ThemeMode
+import com.paycross.sdk.internal.repository.PaymentRepository
 import com.paycross.sdk.internal.ui.theme.AppearanceResolver
 import com.paycross.sdk.internal.ui.theme.PayCrossTheme
 import com.paycross.sdk.internal.ui.theme.ResolvedAppearance
@@ -66,10 +76,20 @@ import com.paycross.sdk.internal.wallet.GooglePayClient
 import com.paycross.sdk.internal.wallet.GooglePayRequests
 import kotlinx.coroutines.flow.map
 
+internal object PaymentRepositoryOverride {
+    @VisibleForTesting
+    var create: (() -> PaymentRepository)? = null
+}
+
 internal class PaymentActivity : ComponentActivity() {
     // The default factory cannot reach the SavedStateHandle-only constructor, because default arguments generate no overloads.
     private val viewModel: PaymentViewModel by viewModels {
-        viewModelFactory { initializer { PaymentViewModel(createSavedStateHandle()) } }
+        viewModelFactory {
+            initializer {
+                val repository = PaymentRepositoryOverride.create?.invoke() ?: PaymentRepository()
+                PaymentViewModel(createSavedStateHandle(), repository)
+            }
+        }
     }
 
     private val loggedContrastWarnings = mutableSetOf<String>()
@@ -81,6 +101,19 @@ internal class PaymentActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        val sheetDark = sheetAppearance().dark
+        val statusBarStyle = if (sheetDark) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        }
+        val navigationBarStyle = when {
+            sheetDark -> SystemBarStyle.dark(Color.TRANSPARENT)
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.O -> SystemBarStyle.dark(Color.argb(0x80, 0, 0, 0))
+            else -> SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = statusBarStyle, navigationBarStyle = navigationBarStyle)
 
         // FLAG_SECURE also stops the platform saving a recents snapshot of the card form.
         window.setFlags(
@@ -154,14 +187,17 @@ internal class PaymentActivity : ComponentActivity() {
 
     // Set before setContent, or the sheet is framed by a system-coloured band until the first frame.
     private fun applyWindowBackground() {
+        window.setBackgroundDrawable(sheetAppearance().colorScheme.background.toArgb().toDrawable())
+    }
+
+    private fun sheetAppearance(): ResolvedAppearance {
         val systemDark = resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        val resolved = AppearanceResolver.resolve(
+        return AppearanceResolver.resolve(
             appearance = PayCross.getConfigOrNull()?.effectiveAppearance(),
             serverBrandHex = null,
             systemDark = systemDark
         )
-        window.setBackgroundDrawable(resolved.colorScheme.background.toArgb().toDrawable())
     }
 
     private fun warnAboutContrast(resolved: ResolvedAppearance) {
@@ -240,14 +276,7 @@ private fun PaymentScreen(
     val challenge = uiState.threeDs?.takeIf { it.isChallenge }
     val fingerprint = uiState.threeDs?.takeIf { !it.isChallenge }
 
-    val publishTestTags = rememberPublishTestTags()
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag(TestTags.SHEET)
-            .semantics { testTagsAsResourceId = publishTestTags }
-    ) {
+    PaymentSheet {
         when {
             uiState.isLoading && uiState.claims == null -> {
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
@@ -256,7 +285,7 @@ private fun PaymentScreen(
                 ThreeDsWebView(
                     action = challenge.action,
                     onComplete = { viewModel.clearThreeDs() },
-                    onError = { /* Continue polling, will fail eventually */ },
+                    onError = { viewModel.onThreeDsLoadFailed() },
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag(TestTags.THREE_DS)
@@ -300,7 +329,7 @@ private fun PaymentScreen(
             ThreeDsWebView(
                 action = it.action,
                 onComplete = { viewModel.clearThreeDs() },
-                onError = { viewModel.clearThreeDs() },
+                onError = { viewModel.onThreeDsLoadFailed() },
                 modifier = Modifier
                     .size(1.dp)
                     .alpha(0f)
@@ -323,6 +352,23 @@ private fun PaymentScreen(
             onDismiss = { showCancelDialog = false }
         )
     }
+}
+
+@Composable
+internal fun PaymentSheet(
+    insets: WindowInsets = WindowInsets.safeDrawing,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val publishTestTags = rememberPublishTestTags()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(insets)
+            .testTag(TestTags.SHEET)
+            .semantics { testTagsAsResourceId = publishTestTags },
+        content = content
+    )
 }
 
 @Composable

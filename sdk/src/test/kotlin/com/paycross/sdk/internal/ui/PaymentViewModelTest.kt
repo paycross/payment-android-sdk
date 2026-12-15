@@ -2,6 +2,9 @@ package com.paycross.sdk.internal.ui
 
 import android.content.Context
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import com.paycross.sdk.PayCrossResult
 import com.paycross.sdk.PendingReason
 import com.paycross.sdk.R
@@ -19,12 +22,16 @@ import com.paycross.sdk.internal.api.models.ThreeDsAction
 import com.paycross.sdk.internal.repository.PaymentRepository
 import com.paycross.sdk.internal.repository.RemoveSavedCardResult
 import com.paycross.sdk.internal.util.UiText
+import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -40,6 +47,7 @@ import org.junit.Test
 import retrofit2.HttpException
 import retrofit2.Response
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PaymentViewModelTest {
@@ -54,13 +62,21 @@ class PaymentViewModelTest {
     private val repository = mockk<PaymentRepository>()
     private val context = mockk<Context>(relaxed = true)
 
-    private fun viewModel(clock: () -> Long = System::currentTimeMillis) = PaymentViewModel(
+    private fun TestScope.viewModel(clock: () -> Long = virtualClock()) = PaymentViewModel(
         savedStateHandle = SavedStateHandle(),
         repository = repository,
         dispatcher = dispatcher,
         browserInfoProvider = { browserInfo() },
         clock = clock
     )
+
+    private fun TestScope.viewModelIn(store: ViewModelStore): PaymentViewModel =
+        ViewModelProvider(
+            store,
+            object : ViewModelProvider.Factory {
+                override fun <T : ViewModel> create(modelClass: Class<T>): T = modelClass.cast(viewModel())
+            }
+        ).get(PaymentViewModel::class.java)
 
     private fun TestScope.virtualClock(): () -> Long = { testScheduler.currentTime }
 
@@ -122,6 +138,26 @@ class PaymentViewModelTest {
         assertEquals("tx-2", result.transactionId)
         assertEquals(9999, result.amount)
         assertEquals("EUR", result.currency)
+    }
+
+    @Test
+    fun `poll survives an unexpected exception and completes on success`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        coEvery { repository.submitCard(any(), any()) } returns
+            SubmitCardResponse(true, "tx-2", null, null, null)
+        coEvery { repository.getStatus("tx-2") } throws RuntimeException("unexpected") andThen
+            StatusResponse("tx-2", "success", null, null, null, null)
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceUntilIdle()
+        vm.submitCard(context, newCard(), emptyMap())
+        advanceUntilIdle()
+
+        val result = vm.uiState.value.result as PayCrossResult.Success
+        assertEquals("tx-2", result.transactionId)
+        assertEquals(9999, result.amount)
     }
 
     @Test
@@ -674,9 +710,10 @@ class PaymentViewModelTest {
 
             val vm = viewModel()
             vm.initialize(token)
-            advanceUntilIdle()
+            // WHY: advanceUntilIdle jumps the shared clock to the token's exp, so the next pass sees the token as expired
+            dispatcher.scheduler.runCurrent()
             vm.removeSavedCard("card-1")
-            advanceUntilIdle()
+            dispatcher.scheduler.runCurrent()
 
             val state = vm.uiState.value
             assertEquals(listOf("card-1"), state.sessionData?.savedCards?.map { it.uuid })
@@ -734,6 +771,218 @@ class PaymentViewModelTest {
 
         coVerify(exactly = 0) { repository.removeSavedCard(any(), any()) }
         assertEquals(listOf("card-1"), vm.uiState.value.sessionData?.savedCards?.map { it.uuid })
+    }
+
+    @Test
+    fun `a second submit while one is in flight is ignored`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(sessionData(googlePay = true))
+        coEvery { repository.submitCard(any(), any()) } returns
+            SubmitCardResponse(true, "tx-9", null, null, null)
+        coEvery { repository.getStatus("tx-9") } returns
+            StatusResponse("tx-9", "success", 9999, "EUR", null, null)
+
+        val cardSubmit: (PaymentViewModel) -> Unit = { it.submitCard(context, newCard(), emptyMap()) }
+        val savedCardSubmit: (PaymentViewModel) -> Unit = {
+            it.submitCard(context, newCard().copy(savedUuid = "card-1"), emptyMap())
+        }
+        val googlePaySubmit: (PaymentViewModel) -> Unit = { it.submitGooglePay(context, paymentDataJson) }
+        val pairs = listOf(
+            cardSubmit to cardSubmit,
+            cardSubmit to savedCardSubmit,
+            cardSubmit to googlePaySubmit,
+            googlePaySubmit to cardSubmit,
+        )
+        for ((first, second) in pairs) {
+            clearMocks(repository, answers = false)
+            val vm = viewModel()
+            vm.initialize(token)
+            advanceUntilIdle()
+
+            first(vm)
+            second(vm)
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { repository.submitCard(any(), any()) }
+            assertTrue(vm.uiState.value.result is PayCrossResult.Success)
+        }
+    }
+
+    @Test
+    fun `a submit during a resumed poll is ignored`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = "tx-50")
+        coEvery { repository.getStatus("tx-50") } returns
+            StatusResponse("tx-50", "processing", null, null, null, null) andThen
+            StatusResponse("tx-50", "success", 9999, "EUR", null, null)
+
+        val vm = viewModel()
+        vm.initialize(token)
+        dispatcher.scheduler.runCurrent()
+        val resumed = vm.uiState.value
+
+        vm.submitCard(context, newCard(), emptyMap())
+        dispatcher.scheduler.runCurrent()
+
+        coVerify(exactly = 0) { repository.submitCard(any(), any()) }
+        assertEquals(resumed, vm.uiState.value)
+
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.result is PayCrossResult.Success)
+    }
+
+    @Test
+    fun `a failed submit can be sent again`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(sessionData(googlePay = true))
+        coEvery { repository.submitCard(any(), any()) } throws IOException("down")
+        coEvery { repository.getStatus("tx-30") } returns
+            StatusResponse("tx-30", "success", 9999, "EUR", null, null)
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceUntilIdle()
+
+        vm.submitCard(context, newCard(), emptyMap())
+        advanceUntilIdle()
+        assertNotNull(vm.uiState.value.error)
+        assertFalse(vm.uiState.value.isLoading)
+
+        coEvery { repository.submitCard(any(), any()) } returns
+            SubmitCardResponse(true, "tx-30", null, null, null)
+        vm.submitCard(context, newCard(), emptyMap())
+        advanceUntilIdle()
+
+        coVerify(exactly = 2) { repository.submitCard(any(), any()) }
+        assertTrue(vm.uiState.value.result is PayCrossResult.Success)
+    }
+
+    @Test
+    fun `challenge load failure ends the flow with Pending and stops polling`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = "tx-40")
+        coEvery { repository.getStatus("tx-40") } returns
+            StatusResponse("tx-40", "threeds_challenge", null, null, challengeAction(), null)
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceTimeBy(FIRST_POLL_MS)
+        dispatcher.scheduler.runCurrent()
+        assertTrue(vm.uiState.value.threeDs?.isChallenge == true)
+
+        vm.onThreeDsLoadFailed()
+        dispatcher.scheduler.runCurrent()
+
+        assertEquals(PayCrossResult.Pending("tx-40", PendingReason.SERVER_VERIFY), vm.uiState.value.result)
+        assertNull(vm.uiState.value.threeDs)
+        assertFalse(vm.uiState.value.isLoading)
+
+        advanceTimeBy(FORM_SETTLE_MS)
+        coVerify(exactly = 2) { repository.getStatus("tx-40") }
+    }
+
+    @Test
+    fun `the final status check decides before Pending`() = runTest(dispatcher.scheduler) {
+        val success = finishChallengeWith(StatusResponse("tx-41", "success", 9999, "EUR", null, null))
+        assertEquals(9999L, (success.uiState.value.result as PayCrossResult.Success).amount)
+        assertFalse(success.uiState.value.isLoading)
+
+        val retry = finishChallengeWith(StatusResponse("tx-41", "failed", null, null, null, "retry"))
+        assertNull(retry.uiState.value.result)
+        assertNotNull(retry.uiState.value.error)
+        assertNull(retry.uiState.value.threeDs)
+        assertFalse(retry.uiState.value.isLoading)
+    }
+
+    @Test
+    fun `a runtime failure on the final status check ends Pending and re-enables the pay button`() =
+        runTest(dispatcher.scheduler) {
+            coEvery { repository.getSession(any(), any()) } returns
+                sessionResponse(status = "open", latestTransactionId = "tx-42")
+            coEvery { repository.getStatus("tx-42") } returns
+                StatusResponse("tx-42", "threeds_challenge", null, null, challengeAction(), null) andThenThrows
+                RuntimeException("boom")
+
+            val vm = viewModel()
+            vm.initialize(token)
+            advanceTimeBy(FIRST_POLL_MS)
+            dispatcher.scheduler.runCurrent()
+
+            vm.onThreeDsLoadFailed()
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(PayCrossResult.Pending("tx-42", PendingReason.SERVER_VERIFY), vm.uiState.value.result)
+            assertFalse(vm.uiState.value.isLoading)
+        }
+
+    @Test
+    fun `a backend success during a failed 3DS load outranks the local fallback`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = "tx-50")
+        lateinit var vm: PaymentViewModel
+        val polls = AtomicInteger()
+        coEvery { repository.getStatus("tx-50") } coAnswers {
+            when (polls.incrementAndGet()) {
+                1 -> StatusResponse("tx-50", "threeds_challenge", null, null, challengeAction(), null)
+                2 -> {
+                    vm.onThreeDsLoadFailed()
+                    StatusResponse("tx-50", "success", 9999, "EUR", null, null)
+                }
+                else -> throw IOException("down")
+            }
+        }
+
+        vm = viewModel()
+        val results = mutableListOf<PayCrossResult>()
+        backgroundScope.launch { vm.uiState.map { it.result }.filterNotNull().collect { results += it } }
+        dispatcher.scheduler.runCurrent()
+        vm.initialize(token)
+        advanceUntilIdle()
+
+        assertEquals(1, results.size)
+        assertEquals(9999L, (results.single() as PayCrossResult.Success).amount)
+    }
+
+    private fun TestScope.finishChallengeWith(finalStatus: StatusResponse): PaymentViewModel {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = "tx-41")
+        coEvery { repository.getStatus("tx-41") } returns
+            StatusResponse("tx-41", "threeds_challenge", null, null, challengeAction(), null) andThen
+            finalStatus
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceTimeBy(FIRST_POLL_MS)
+        testScheduler.runCurrent()
+
+        vm.onThreeDsLoadFailed()
+        testScheduler.runCurrent()
+        return vm
+    }
+
+    @Test
+    fun `fingerprint load failure keeps the flow going`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = "tx-42")
+        val action = ThreeDsAction("https://acs.bank.com/3ds/method", "POST", mapOf("threeDSMethodData" to "abc"))
+        coEvery { repository.getStatus("tx-42") } returns
+            StatusResponse("tx-42", "threeds_fingerprint", null, null, action, null) andThen
+            StatusResponse("tx-42", "success", 9999, "EUR", null, null)
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceTimeBy(FIRST_POLL_MS)
+        dispatcher.scheduler.runCurrent()
+        assertTrue(vm.uiState.value.threeDs?.isChallenge == false)
+
+        vm.onThreeDsLoadFailed()
+        dispatcher.scheduler.runCurrent()
+        assertNull(vm.uiState.value.threeDs)
+        assertNull(vm.uiState.value.result)
+
+        advanceTimeBy(2_500)
+        dispatcher.scheduler.runCurrent()
+        assertTrue(vm.uiState.value.result is PayCrossResult.Success)
     }
 
     @Test
@@ -861,6 +1110,29 @@ class PaymentViewModelTest {
                 resource(R.string.paycross_error_submission_failed),
                 vm.uiState.value.error
             )
+        }
+
+    @Test
+    fun `a runtime failure on submit names the submission-failed string and re-enables the pay button`() =
+        runTest(dispatcher.scheduler) {
+            coEvery { repository.getSession(any(), any()) } returns
+                sessionResponse(status = "open", latestTransactionId = null)
+            coEvery { repository.submitCard(any(), any()) } throws RuntimeException("boom")
+
+            val store = ViewModelStore()
+            val vm = viewModelIn(store)
+            try {
+                vm.initialize(token)
+                advanceTimeBy(FORM_SETTLE_MS)
+                vm.submitCard(context, newCard(), emptyMap())
+                advanceTimeBy(FORM_SETTLE_MS)
+
+                assertEquals(resource(R.string.paycross_error_submission_failed), vm.uiState.value.error)
+                assertFalse(vm.uiState.value.isLoading)
+            } finally {
+                // WHY: a stuck loading state keeps the expiry watcher polling in virtual time
+                store.clear()
+            }
         }
 
     @Test

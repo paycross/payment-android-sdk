@@ -25,9 +25,11 @@ import com.paycross.sdk.internal.util.BrowserInfoProvider
 import com.paycross.sdk.internal.util.IdempotencyKey
 import com.paycross.sdk.internal.util.UiText
 import com.paycross.sdk.internal.wallet.GooglePayRequests
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -193,14 +195,23 @@ internal class PaymentViewModel(
         }
     }
 
+    private fun beginSubmit(): Boolean {
+        if (pollJob?.isActive == true) return false
+        var started = false
+        _uiState.update {
+            started = !it.isLoading
+            if (started) it.copy(isLoading = true, error = null) else it
+        }
+        return started
+    }
+
     fun submitCard(
         context: Context,
         card: CardFormData,
         fieldValues: Map<String, Map<String, String>>
     ) {
+        if (!beginSubmit()) return
         viewModelScope.launch(dispatcher) {
-            _uiState.update { it.copy(isLoading = true, error = null) }
-
             val cardData = if (card.savedUuid != null) {
                 CardData(savedUuid = card.savedUuid, cvv = card.cvv)
             } else {
@@ -245,9 +256,8 @@ internal class PaymentViewModel(
     }
 
     fun submitGooglePay(context: Context, paymentDataJson: String) {
+        if (!beginSubmit()) return
         viewModelScope.launch(dispatcher) {
-            _uiState.update { it.copy(isLoading = true, error = null) }
-
             // Google's ECv2 signature covers the token string byte for byte, so the payload is embedded as a Gson tree unchanged.
             val paymentMethodData = try {
                 JsonParser.parseString(paymentDataJson).asJsonObject
@@ -297,6 +307,13 @@ internal class PaymentViewModel(
                     it.copy(isLoading = false, error = SUBMISSION_FAILED)
                 }
                 return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(isLoading = false, error = SUBMISSION_FAILED)
+                }
+                return
             }
 
             when {
@@ -333,8 +350,9 @@ internal class PaymentViewModel(
             while (clock() < deadline) {
                 try {
                     if (handleStatus(repository.getStatus(transactionId))) return@launch
-                } catch (e: IOException) {
-                } catch (e: HttpException) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
                 }
 
                 delay(POLL_INTERVAL_MS)
@@ -447,6 +465,36 @@ internal class PaymentViewModel(
 
     fun clearThreeDs() {
         _uiState.update { it.copy(threeDs = null) }
+    }
+
+    fun onThreeDsLoadFailed() {
+        var wasChallenge = false
+        _uiState.update {
+            wasChallenge = it.threeDs?.isChallenge == true
+            it.copy(threeDs = null)
+        }
+        if (!wasChallenge) return
+        val id = transactionId ?: lastTransactionId ?: return
+        viewModelScope.launch(dispatcher) {
+            pollJob?.cancelAndJoin()
+            val settled = try {
+                handleStatus(repository.getStatus(id))
+            } catch (e: IOException) {
+                false
+            } catch (e: HttpException) {
+                false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                false
+            }
+            if (!settled) {
+                _uiState.update {
+                    if (it.result != null) it
+                    else it.copy(isLoading = false, threeDs = null, result = PayCrossResult.Pending(id, PendingReason.SERVER_VERIFY))
+                }
+            }
+        }
     }
 
     companion object {

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import com.paycross.sdk.PayCrossAppearance
 import com.paycross.sdk.PayCrossColors
 import com.paycross.sdk.internal.ui.theme.AppearanceResolver
@@ -24,6 +25,7 @@ import org.junit.runner.RunWith
 
 private const val PAY_BUTTON_TAG = "pay-button-under-test"
 
+@SdkSuppress(minSdkVersion = 26)
 @RunWith(AndroidJUnit4::class)
 class PayButtonContrastTest {
 

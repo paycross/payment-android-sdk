@@ -7,7 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Releases before 0.3.2 predate this file; they are recorded as `v*` git tags.
 
-## [Unreleased]
+## [0.8.7] - 2026-12-15
+
+### Fixed
+
+- **The payment sheet keeps its Pay button and fields clear of the system bars, the display cutout and the keyboard.** On Android 15 the sheet is drawn edge to edge, so the Pay button could sit under the navigation bar and the keyboard could cover the focused field. The content is now padded for the safe drawing area, including the loading state.
+- **A 3-D Secure page that fails to load ends the payment instead of leaving a spinner.** The SDK checks the payment status once more; a result from the server is used, and otherwise the payment ends with `PayCrossResult.Pending` and its transaction id, rather than waiting until the status deadline.
+- **A second tap on Pay is ignored while a payment is submitting.** A tap while a resumed status check is still running is ignored too.
+- **The Pay button is enabled again after any submit error.** A payment that failed to submit can be submitted again.
+- **An unexpected error while checking the payment status no longer crashes the app.** The check keeps going until its deadline.
 
 ## [0.8.5] - 2026-09-10
 
