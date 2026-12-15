@@ -223,3 +223,9 @@ jobs:
       # WHY: a check that never fails proves nothing; the script test plants a native library and expects the failure.
       - name: The native library check fails on a planted library
         run: bash scripts/check-native-libs.test.sh
+
+      - name: Every CHANGELOG heading has a compare link
+        run: bash scripts/check-changelog-links.sh
+
+      - name: The CHANGELOG link check fails on a missing link
+        run: bash scripts/check-changelog-links.test.sh
