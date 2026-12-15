@@ -94,9 +94,7 @@ jobs:
             status=0
             ./gradlew :sdk:connectedDebugAndroidTest || status=$?
             mkdir -p sheet-screenshots
-            for f in $(adb shell find /sdcard/Android/data -path '*/files/sheet-*.png' | tr -d '\r'); do
-              adb pull "$f" sheet-screenshots/
-            done
+            adb pull /data/local/tmp/paycross-shots sheet-screenshots/ || true
             exit $status
 
       - name: Upload instrumented test report

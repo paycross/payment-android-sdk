@@ -1,13 +1,9 @@
 package com.paycross.sdk.internal.ui
 
-import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -25,8 +21,6 @@ import com.paycross.sdk.internal.api.models.FieldGroup
 import com.paycross.sdk.internal.api.models.SaveCardConfig
 import com.paycross.sdk.internal.api.models.SavedCardsConfig
 import com.paycross.sdk.internal.api.models.SessionData
-import java.io.File
-import java.io.FileOutputStream
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -36,6 +30,7 @@ import org.junit.runner.RunWith
 
 private const val WAIT_MS = 10_000L
 private const val SHOW_IME_WITH_HARD_KEYBOARD = "show_ime_with_hard_keyboard"
+private const val SCREENSHOT_DIR = "/data/local/tmp/paycross-shots"
 
 @RunWith(AndroidJUnit4::class)
 class PaymentSheetInsetsTest {
@@ -91,19 +86,16 @@ class PaymentSheetInsetsTest {
     fun savesSheetScreenshotsWithKeyboardClosedAndOpen() {
         showSheet()
         compose.waitForIdle()
-        val directory = requireNotNull(
-            InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null)
-        )
-        val closed = File(directory, "sheet-keyboard-closed.png")
-        val open = File(directory, "sheet-keyboard-open.png")
+        shell("mkdir -p $SCREENSHOT_DIR")
+        val closed = "$SCREENSHOT_DIR/sheet-keyboard-closed.png"
+        val open = "$SCREENSHOT_DIR/sheet-keyboard-open.png"
 
-        save(compose.onRoot().captureToImage(), closed)
+        shell("screencap -p $closed")
         openKeyboardOnCardNumber()
-        compose.waitForIdle()
-        save(compose.onRoot().captureToImage(), open)
+        shell("screencap -p $open")
 
-        assertTrue(closed.length() > 0)
-        assertTrue(open.length() > 0)
+        assertTrue(shell("test -s $closed && echo present") == "present")
+        assertTrue(shell("test -s $open && echo present") == "present")
     }
 
     private fun showSheet() {
@@ -155,10 +147,6 @@ class PaymentSheetInsetsTest {
     private fun imeHeight(): Int = compose.runOnUiThread {
         ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
             ?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
-    }
-
-    private fun save(image: ImageBitmap, file: File) {
-        FileOutputStream(file).use { image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     private fun shell(command: String): String =
