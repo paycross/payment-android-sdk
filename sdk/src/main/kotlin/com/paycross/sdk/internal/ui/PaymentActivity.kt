@@ -4,14 +4,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
+import android.graphics.Color
 import android.os.Bundle
 import android.os.LocaleList
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -86,6 +89,14 @@ internal class PaymentActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val sheetDark = sheetAppearance().dark
+        val barStyle = if (sheetDark) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+
         // FLAG_SECURE also stops the platform saving a recents snapshot of the card form.
         window.setFlags(
             WindowManager.LayoutParams.FLAG_SECURE,
@@ -158,14 +169,17 @@ internal class PaymentActivity : ComponentActivity() {
 
     // Set before setContent, or the sheet is framed by a system-coloured band until the first frame.
     private fun applyWindowBackground() {
+        window.setBackgroundDrawable(sheetAppearance().colorScheme.background.toArgb().toDrawable())
+    }
+
+    private fun sheetAppearance(): ResolvedAppearance {
         val systemDark = resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        val resolved = AppearanceResolver.resolve(
+        return AppearanceResolver.resolve(
             appearance = PayCross.getConfigOrNull()?.effectiveAppearance(),
             serverBrandHex = null,
             systemDark = systemDark
         )
-        window.setBackgroundDrawable(resolved.colorScheme.background.toArgb().toDrawable())
     }
 
     private fun warnAboutContrast(resolved: ResolvedAppearance) {
