@@ -121,7 +121,19 @@ class PaymentSheetInsetsTest {
 
     private fun openKeyboardOnCardNumber() {
         compose.onNodeWithTag(TestTags.CARD_NUMBER).performClick()
-        compose.waitUntil(WAIT_MS) { keyboardVisible() }
+        awaitKeyboardSettled()
+    }
+
+    private fun awaitKeyboardSettled() {
+        val deadline = System.currentTimeMillis() + WAIT_MS
+        var previous = -1
+        while (true) {
+            compose.waitForIdle()
+            val current = imeHeight()
+            if (current > 0 && current == previous) return
+            check(System.currentTimeMillis() < deadline) { "keyboard did not settle within $WAIT_MS ms" }
+            previous = current
+        }
     }
 
     private fun insideSafeDrawing(tag: String): Boolean {
@@ -140,9 +152,9 @@ class PaymentSheetInsetsTest {
         )
     }
 
-    private fun keyboardVisible(): Boolean = compose.runOnUiThread {
+    private fun imeHeight(): Int = compose.runOnUiThread {
         ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
-            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            ?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
     }
 
     private fun save(image: ImageBitmap, file: File) {
