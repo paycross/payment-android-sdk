@@ -2,6 +2,7 @@ package com.paycross.sdk.internal.ui
 
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -35,10 +36,11 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 
 private const val WAIT_MS = 10_000L
 private const val SHOW_IME_WITH_HARD_KEYBOARD = "show_ime_with_hard_keyboard"
-private const val SCREENSHOT_DIR = "/data/local/tmp/paycross-shots"
+private const val SCREENSHOT_DIR = "paycross-shots"
 private val INPUT_METHOD_STATE = Regex("mInputShown|mCurMethodId|mShowRequested")
 
 @RunWith(AndroidJUnit4::class)
@@ -188,19 +190,18 @@ class PaymentSheetInsetsTest {
     }
 
     private fun captureScreenshot(name: String) {
-        val path = "$SCREENSHOT_DIR/$name"
-        shell("mkdir -p $SCREENSHOT_DIR")
-        shell("screencap -p $path")
-        if (!hasContent(path)) {
-            compose.waitForIdle()
-            shell("screencap -p $path")
+        val shot = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()) {
+            "uiAutomation.takeScreenshot() returned null on API ${Build.VERSION.SDK_INT}"
         }
-        check(hasContent(path)) {
-            "screenshot $path is empty on API ${Build.VERSION.SDK_INT}: ${shell("ls -l $path 2>&1")}"
+        val context = InstrumentationRegistry.getInstrumentation().context
+        val dir = checkNotNull(context.getExternalFilesDir(SCREENSHOT_DIR)) {
+            "getExternalFilesDir($SCREENSHOT_DIR) returned null on API ${Build.VERSION.SDK_INT}"
+        }
+        dir.mkdirs()
+        File(dir, name).outputStream().use { stream ->
+            check(shot.compress(Bitmap.CompressFormat.PNG, 100, stream)) { "PNG compression failed for $name" }
         }
     }
-
-    private fun hasContent(path: String): Boolean = shell("test -s $path && echo present") == "present"
 
     private fun shell(command: String): String =
         InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).use { descriptor ->
