@@ -89,9 +89,9 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim
           disable-animations: true
           script: |
-            # WHY: the client runs 3-button navigation, and the overlay does not exist on every API.
+            # The client runs 3-button navigation, and the overlay does not exist on every API.
             adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton || true
-            # WHY: the headless emulator treats the soft keyboard as hardware and never shows it.
+            # The headless emulator treats the soft keyboard as hardware and never shows it.
             adb shell settings put secure show_ime_with_hard_keyboard 1
             status=0
             ./gradlew :sdk:connectedDebugAndroidTest || status=$?
