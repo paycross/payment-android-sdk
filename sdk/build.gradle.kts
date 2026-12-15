@@ -81,6 +81,11 @@ apiValidation {
 
 tasks.withType<Test>().configureEach {
     systemProperty("paycross.version", project.version.toString())
+    inputs.files(
+        rootProject.file("README.md"),
+        rootProject.file("CHANGELOG.md"),
+        rootProject.file("gradle.properties")
+    ).withPropertyName("releaseRecords")
 }
 
 // Published as the API reference by reference.yml on each v* tag.
