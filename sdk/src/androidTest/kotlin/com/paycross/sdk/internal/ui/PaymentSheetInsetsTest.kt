@@ -84,7 +84,7 @@ class PaymentSheetInsetsTest {
         awaitSheet()
         captureScreenshot("sheet-landscape-keyboard-closed.png")
 
-        compose.waitUntil(WAIT_MS) { insideSafeDrawing(TestTags.CARD_NUMBER) }
+        runCatching { compose.waitUntil(WAIT_MS) { insideSafeDrawing(TestTags.CARD_NUMBER) } }
         assertSheetInsideSafeDrawing()
     }
 
@@ -100,7 +100,7 @@ class PaymentSheetInsetsTest {
 
     private fun assertSheetInsideSafeDrawing() {
         listOf(TestTags.AMOUNT, TestTags.CARD_NUMBER, TestTags.PAY_BUTTON).forEach { tag ->
-            assertTrue("$tag inside safe drawing", insideSafeDrawing(tag))
+            assertTrue("$tag inside safe drawing: ${boundsReport(tag)}", insideSafeDrawing(tag))
         }
     }
 
@@ -109,6 +109,20 @@ class PaymentSheetInsetsTest {
         val node = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow
         val safe = compose.runOnUiThread { safeDrawingPx() }
         return node.top >= window.top + safe.top && node.bottom <= window.bottom - safe.bottom
+    }
+
+    private fun boundsReport(tag: String): String {
+        val window = compose.onRoot().fetchSemanticsNode().boundsInWindow
+        val node = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow
+        return compose.runOnUiThread {
+            val decor = activity.window.decorView
+            val raw = requireNotNull(ViewCompat.getRootWindowInsets(decor))
+            "element=$node root=$window decor=${decor.width}x${decor.height} safe=${safeDrawingPx()} " +
+                "status=${raw.getInsets(WindowInsetsCompat.Type.statusBars())} " +
+                "navigation=${raw.getInsets(WindowInsetsCompat.Type.navigationBars())} " +
+                "cutout=${raw.getInsets(WindowInsetsCompat.Type.displayCutout())} " +
+                "ime=${raw.getInsets(WindowInsetsCompat.Type.ime())}"
+        }
     }
 
     private fun safeDrawingPx(): Insets {
