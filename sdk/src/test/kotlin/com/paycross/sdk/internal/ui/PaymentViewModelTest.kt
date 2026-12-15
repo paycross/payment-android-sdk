@@ -699,9 +699,10 @@ class PaymentViewModelTest {
 
             val vm = viewModel()
             vm.initialize(token)
-            advanceUntilIdle()
+            // WHY: advanceUntilIdle jumps the shared clock to the token's exp, so the next pass sees the token as expired
+            dispatcher.scheduler.runCurrent()
             vm.removeSavedCard("card-1")
-            advanceUntilIdle()
+            dispatcher.scheduler.runCurrent()
 
             val state = vm.uiState.value
             assertEquals(listOf("card-1"), state.sessionData?.savedCards?.map { it.uuid })
