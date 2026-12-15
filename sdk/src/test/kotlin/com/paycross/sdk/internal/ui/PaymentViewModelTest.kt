@@ -59,7 +59,7 @@ class PaymentViewModelTest {
     private val repository = mockk<PaymentRepository>()
     private val context = mockk<Context>(relaxed = true)
 
-    private fun viewModel(clock: () -> Long = System::currentTimeMillis) = PaymentViewModel(
+    private fun TestScope.viewModel(clock: () -> Long = virtualClock()) = PaymentViewModel(
         savedStateHandle = SavedStateHandle(),
         repository = repository,
         dispatcher = dispatcher,
