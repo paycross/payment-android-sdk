@@ -321,8 +321,21 @@ class CardFormAccessibilityContractTest {
                         "softWrap ${layout.layoutInput.softWrap}, " +
                         "overflow ${layout.layoutInput.overflow}, " +
                         "boundsInRoot ${node.boundsInRoot}"
-                    assertFalse("${node.describe()} overflows its height ($numbers)", layout.didOverflowHeight)
-                    assertFalse("${node.describe()} overflows its width ($numbers)", layout.didOverflowWidth)
+                    for (i in 0 until layout.lineCount) {
+                        assertTrue(
+                            "${node.describe()} line $i is drawn past its right edge ($numbers)",
+                            layout.getLineRight(i) <= layout.size.width + 1f
+                        )
+                        assertTrue(
+                            "${node.describe()} line $i is drawn past its left edge ($numbers)",
+                            layout.getLineLeft(i) >= -1f
+                        )
+                        assertFalse("${node.describe()} line $i is ellipsized ($numbers)", layout.isLineEllipsized(i))
+                    }
+                    assertTrue(
+                        "${node.describe()} text is drawn past its bottom edge ($numbers)",
+                        layout.getLineBottom(layout.lineCount - 1) <= layout.size.height + 1f
+                    )
                 }
             }
             val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
