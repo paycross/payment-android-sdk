@@ -7,6 +7,8 @@ check="$here/check-changelog-links.sh"
 repo_changelog="$here/../CHANGELOG.md"
 work=$(mktemp -d "${TMPDIR:-/tmp}/check-changelog-links-XXXXXX")
 trap 'rm -rf "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 failures=0
 out=""
 err=""

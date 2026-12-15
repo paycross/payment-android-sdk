@@ -303,18 +303,20 @@ class CardFormAccessibilityContractTest {
                 error = UiText.Resource(R.string.paycross_error_payment_failed)
             ),
             Form(sessionData(saved = listOf(visa), allowRemoval = true), selected = "card-1")
-        ).forEach { formCase ->
+        ).forEachIndexed { index, formCase ->
             compose.runOnIdle { form.value = formCase }
             compose.waitForIdle()
+            var checked = 0
             compose.onAllNodes(
                 SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),
                 useUnmergedTree = true
             ).fetchSemanticsNodes().forEach { node ->
-                if (node.config.contains(SemanticsProperties.EditableText)) return@forEach
+                val editable = node.config.contains(SemanticsProperties.EditableText)
                 val layouts = mutableListOf<TextLayoutResult>()
                 val action = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
                 action?.invoke(layouts)
                 layouts.forEach { layout ->
+                    checked++
                     val numbers = "layout size ${layout.size.width}x${layout.size.height}, " +
                         "multiParagraph ${layout.multiParagraph.width}x${layout.multiParagraph.height}, " +
                         "constraints ${layout.layoutInput.constraints}, " +
@@ -323,14 +325,16 @@ class CardFormAccessibilityContractTest {
                         "overflow ${layout.layoutInput.overflow}, " +
                         "boundsInRoot ${node.boundsInRoot}"
                     for (i in 0 until layout.lineCount) {
-                        assertTrue(
-                            "${node.describe()} line $i is drawn past its right edge ($numbers)",
-                            layout.getLineRight(i) <= layout.size.width + 1f
-                        )
-                        assertTrue(
-                            "${node.describe()} line $i is drawn past its left edge ($numbers)",
-                            layout.getLineLeft(i) >= -1f
-                        )
+                        if (!editable) {
+                            assertTrue(
+                                "${node.describe()} line $i is drawn past its right edge ($numbers)",
+                                layout.getLineRight(i) <= layout.size.width + 1f
+                            )
+                            assertTrue(
+                                "${node.describe()} line $i is drawn past its left edge ($numbers)",
+                                layout.getLineLeft(i) >= -1f
+                            )
+                        }
                         assertFalse("${node.describe()} line $i is ellipsized ($numbers)", layout.isLineEllipsized(i))
                     }
                     assertTrue(
@@ -339,6 +343,7 @@ class CardFormAccessibilityContractTest {
                     )
                 }
             }
+            assertTrue("form case $index checked no text layouts", checked > 0)
             val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
             val pay = compose.onNodeWithTag(TestTags.PAY_BUTTON).fetchSemanticsNode().boundsInRoot
             assertTrue("pay button $pay lies outside $root", inside(pay, root))
@@ -441,9 +446,17 @@ class CardFormAccessibilityContractTest {
         }
     }
 
+    private val contentDescribedFields = setOf(TestTags.CARD_NUMBER, TestTags.EXPIRY, TestTags.CVV, TestTags.CARDHOLDER_NAME)
+
     private fun assertSpokenNameShowsItsLabels(node: SemanticsNode, language: String) {
         val name = node.spokenName()
         assertTrue("$language ${node.label()} has a blank name", name.isNotBlank())
+        if (node.config.getOrNull(SemanticsProperties.TestTag).orEmpty() in contentDescribedFields) {
+            assertTrue(
+                "$language ${node.label()} has no contentDescription",
+                node.config.contains(SemanticsProperties.ContentDescription)
+            )
+        }
         node.visibleTexts().forEach { text ->
             assertTrue(
                 "$language ${node.label()} name '$name' does not contain '$text'",

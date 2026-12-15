@@ -5,10 +5,16 @@ import androidx.test.platform.app.InstrumentationRegistry
 
 internal fun pressSystemBack() {
     val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+    var failure: Throwable? = null
     Thread {
-        ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("input keyevent 4")).use { it.readBytes() }
+        try {
+            ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("input keyevent 4")).use { it.readBytes() }
+        } catch (t: Throwable) {
+            failure = t
+        }
     }.apply {
         start()
         join()
     }
+    failure?.let { throw it }
 }

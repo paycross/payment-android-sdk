@@ -29,7 +29,7 @@ class ReleaseRecordsTest {
         }
     }
 
-    @Test fun `data safety names every field the SDK sends`() {
+    @Test fun `data safety names exactly the fields the SDK sends`() {
         val section = section(File(repoRoot(), "README.md").readText(), "## Data safety")
         val names = wireNames(SubmitCardRequest::class.java, CardData::class.java, BrowserInfo::class.java)
         assertTrue("no wire names were found by reflection", names.isNotEmpty())
@@ -37,6 +37,13 @@ class ReleaseRecordsTest {
         assertTrue("saved_uuid was not found by reflection", "saved_uuid" in names)
         val missing = names.filterNot { "`$it`" in section }.sorted()
         assertTrue("Data safety does not name: ${missing.joinToString(", ")}", missing.isEmpty())
+        val extra = unsentNames(section, names)
+        assertTrue("Data safety names fields the SDK does not send: ${extra.joinToString(", ")}", extra.isEmpty())
+    }
+
+    @Test fun `data safety flags a named field the SDK does not send`() {
+        val fixture = "| Old | `session`, `legacy_token` | Every payment | Financial info |"
+        assertEquals(listOf("legacy_token"), unsentNames(fixture, setOf("session")))
     }
 
     @Test fun `accessibility claims a design goal, not a certification`() {
@@ -72,6 +79,11 @@ class ReleaseRecordsTest {
         val rest = lines.drop(start + 1)
         val end = rest.indexOfFirst { it.startsWith("## ") }
         return (if (end < 0) rest else rest.take(end)).joinToString("\n")
+    }
+
+    private fun unsentNames(section: String, names: Set<String>): List<String> {
+        val named = Regex("`([a-z][a-z0-9_]*)`").findAll(section).map { it.groupValues[1] }.toSet()
+        return (named - names).sorted()
     }
 
     private fun wireNames(vararg types: Class<*>): Set<String> =
