@@ -89,6 +89,8 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim
           disable-animations: true
           script: |
+            # WHY: the client runs 3-button navigation, and the overlay does not exist on every API.
+            adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton || true
             status=0
             ./gradlew :sdk:connectedDebugAndroidTest || status=$?
             mkdir -p sheet-screenshots
