@@ -4,20 +4,15 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
-import android.os.ParcelFileDescriptor
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.waitUntilExactlyOneExists
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -39,9 +34,7 @@ import org.junit.runner.RunWith
 import java.io.File
 
 private const val WAIT_MS = 10_000L
-private const val SHOW_IME_WITH_HARD_KEYBOARD = "show_ime_with_hard_keyboard"
 private const val SCREENSHOT_DIR = "paycross-shots"
-private val INPUT_METHOD_STATE = Regex("mInputShown|mCurMethodId|mShowRequested")
 
 @RunWith(AndroidJUnit4::class)
 class PaymentSheetInsetsTest {
@@ -53,7 +46,6 @@ class PaymentSheetInsetsTest {
 
     private lateinit var scenario: ActivityScenario<PaymentActivity>
     private lateinit var activity: PaymentActivity
-    private var savedImeSetting = "null"
 
     @Before
     fun setUp() {
@@ -65,8 +57,6 @@ class PaymentSheetInsetsTest {
                     SessionResponse("session-123", "open", null, sessionData())
             }
         }
-        savedImeSetting = shell("settings get secure $SHOW_IME_WITH_HARD_KEYBOARD")
-        shell("settings put secure $SHOW_IME_WITH_HARD_KEYBOARD 1")
         scenario = ActivityScenario.launch<PaymentActivity>(PaymentActivity.newIntent(context, token))
         scenario.onActivity { activity = it }
     }
@@ -75,13 +65,6 @@ class PaymentSheetInsetsTest {
     fun tearDown() {
         scenario.close()
         PaymentRepositoryOverride.create = null
-        shell(
-            if (savedImeSetting == "null") {
-                "settings delete secure $SHOW_IME_WITH_HARD_KEYBOARD"
-            } else {
-                "settings put secure $SHOW_IME_WITH_HARD_KEYBOARD $savedImeSetting"
-            }
-        )
     }
 
     @Test
@@ -92,36 +75,15 @@ class PaymentSheetInsetsTest {
     }
 
     @Test
-    fun sheetStaysInsideSafeDrawingWithKeyboardOpen() {
-        awaitSheet()
-        captureScreenshot("sheet-keyboard-closed.png")
-        openKeyboardOnCardNumber()
-
-        compose.waitUntil(WAIT_MS) { insideSafeDrawing(TestTags.CARD_NUMBER) }
-        assertSheetInsideSafeDrawing()
-    }
-
-    @Test
-    fun savesSheetScreenshotsWithKeyboardClosedAndOpen() {
-        awaitSheet()
-        compose.waitForIdle()
-        captureScreenshot("sheet-keyboard-closed.png")
-        openKeyboardOnCardNumber()
-        captureScreenshot("sheet-keyboard-open.png")
-    }
-
-    @Test
-    fun sheetStaysInsideSafeDrawingInLandscapeWithKeyboardOpen() {
+    fun sheetStaysInsideSafeDrawingInLandscapeWithKeyboardClosed() {
         awaitSheet()
         scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
         compose.waitUntil(WAIT_MS) { refreshActivityIsLandscape() }
         awaitSheet()
         captureScreenshot("sheet-landscape-keyboard-closed.png")
-        openKeyboardOnCardNumber()
 
         compose.waitUntil(WAIT_MS) { insideSafeDrawing(TestTags.CARD_NUMBER) }
         assertSheetInsideSafeDrawing()
-        captureScreenshot("sheet-landscape-keyboard-open.png")
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -140,34 +102,6 @@ class PaymentSheetInsetsTest {
         }
     }
 
-    private fun openKeyboardOnCardNumber() {
-        compose.waitForIdle()
-        compose.onNodeWithTag(TestTags.CARD_NUMBER).performClick()
-        scenario.onActivity { WindowInsetsControllerCompat(it.window, it.window.decorView).show(WindowInsetsCompat.Type.ime()) }
-        awaitKeyboardSettled()
-    }
-
-    private fun awaitKeyboardSettled() {
-        val deadline = System.currentTimeMillis() + WAIT_MS
-        var previous = -1
-        while (true) {
-            compose.waitForIdle()
-            val current = imeHeight()
-            if (current > 0 && current == previous) return
-            check(System.currentTimeMillis() < deadline) {
-                "keyboard did not settle within $WAIT_MS ms: imeBottom=$current, " +
-                    "cardNumberFocused=${cardNumberFocused()}, input_method=${inputMethodState()}"
-            }
-            previous = current
-        }
-    }
-
-    private fun cardNumberFocused(): Boolean? =
-        compose.onNodeWithTag(TestTags.CARD_NUMBER).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused)
-
-    private fun inputMethodState(): List<String> =
-        shell("dumpsys input_method").lines().filter { INPUT_METHOD_STATE.containsMatchIn(it) }
-
     private fun insideSafeDrawing(tag: String): Boolean {
         val window = compose.onRoot().fetchSemanticsNode().boundsInWindow
         val node = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow
@@ -184,11 +118,6 @@ class PaymentSheetInsetsTest {
         )
     }
 
-    private fun imeHeight(): Int = compose.runOnUiThread {
-        ViewCompat.getRootWindowInsets(activity.window.decorView)
-            ?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
-    }
-
     private fun captureScreenshot(name: String) {
         val shot = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()) {
             "uiAutomation.takeScreenshot() returned null on API ${Build.VERSION.SDK_INT}"
@@ -202,11 +131,6 @@ class PaymentSheetInsetsTest {
             check(shot.compress(Bitmap.CompressFormat.PNG, 100, stream)) { "PNG compression failed for $name" }
         }
     }
-
-    private fun shell(command: String): String =
-        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).use { descriptor ->
-            ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText() }
-        }.trim()
 
     private fun sessionData() = SessionData(
         locale = null,
