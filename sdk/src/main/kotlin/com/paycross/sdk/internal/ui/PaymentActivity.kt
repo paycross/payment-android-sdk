@@ -15,11 +15,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -240,14 +244,7 @@ private fun PaymentScreen(
     val challenge = uiState.threeDs?.takeIf { it.isChallenge }
     val fingerprint = uiState.threeDs?.takeIf { !it.isChallenge }
 
-    val publishTestTags = rememberPublishTestTags()
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag(TestTags.SHEET)
-            .semantics { testTagsAsResourceId = publishTestTags }
-    ) {
+    PaymentSheet {
         when {
             uiState.isLoading && uiState.claims == null -> {
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
@@ -323,6 +320,23 @@ private fun PaymentScreen(
             onDismiss = { showCancelDialog = false }
         )
     }
+}
+
+@Composable
+internal fun PaymentSheet(
+    insets: WindowInsets = WindowInsets.safeDrawing,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val publishTestTags = rememberPublishTestTags()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(insets)
+            .testTag(TestTags.SHEET)
+            .semantics { testTagsAsResourceId = publishTestTags },
+        content = content
+    )
 }
 
 @Composable
