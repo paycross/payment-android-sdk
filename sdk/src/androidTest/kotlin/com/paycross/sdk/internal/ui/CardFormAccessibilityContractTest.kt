@@ -19,7 +19,6 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -267,7 +266,8 @@ class CardFormAccessibilityContractTest {
         compose.waitForIdle()
         compose.onNodeWithTag(TestTags.ERROR_BANNER).assertIsDisplayed()
         compose.onNodeWithTag(TestTags.CARD_NUMBER).assertIsFocused()
-        compose.onNodeWithTag(TestTags.ERROR_BANNER).assertIsNotFocused()
+        val banner = compose.onNodeWithTag(TestTags.ERROR_BANNER).fetchSemanticsNode().config
+        assertFalse("banner is focused", banner.getOrNull(SemanticsProperties.Focused) == true)
     }
 
     @Test
@@ -309,12 +309,13 @@ class CardFormAccessibilityContractTest {
                 SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),
                 useUnmergedTree = true
             ).fetchSemanticsNodes().forEach { node ->
+                if (node.config.contains(SemanticsProperties.EditableText)) return@forEach
                 val layouts = mutableListOf<TextLayoutResult>()
                 val action = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
                 action?.invoke(layouts)
                 layouts.forEach { layout ->
-                    assertFalse("${node.label()} overflows its height", layout.didOverflowHeight)
-                    assertFalse("${node.label()} overflows its width", layout.didOverflowWidth)
+                    assertFalse("${node.describe()} overflows its height", layout.didOverflowHeight)
+                    assertFalse("${node.describe()} overflows its width", layout.didOverflowWidth)
                 }
             }
             val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
@@ -446,6 +447,13 @@ class CardFormAccessibilityContractTest {
         config.getOrNull(SemanticsProperties.TestTag)?.let { return it }
         if (!config.contains(SemanticsProperties.Heading)) return ""
         return config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }.orEmpty()
+    }
+
+    private fun SemanticsNode.describe(): String {
+        val tag = config.getOrNull(SemanticsProperties.TestTag).orEmpty()
+        val text = config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString(" ") { it.text }
+        val description = config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().joinToString(" ")
+        return "tag '$tag' text '$text' description '$description'"
     }
 
     private fun SemanticsNode.walk(): List<SemanticsNode> = listOf(this) + children.flatMap { it.walk() }

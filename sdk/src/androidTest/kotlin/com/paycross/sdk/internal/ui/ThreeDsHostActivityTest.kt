@@ -1,5 +1,6 @@
 package com.paycross.sdk.internal.ui
 
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -18,7 +19,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
-import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.paycross.sdk.PayCross
@@ -123,7 +123,8 @@ class ThreeDsHostActivityTest {
         launch()
         submit()
         compose.waitUntilExactlyOneExists(hasTestTag(TestTags.THREE_DS), WAIT_MS)
-        Espresso.pressBack()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitForIdle()
         compose.waitUntilExactlyOneExists(hasTestTag(TestTags.CANCEL_DIALOG), WAIT_MS)
         compose.onNodeWithTag(TestTags.CANCEL_DISMISS).performClick()
         compose.waitUntil(WAIT_MS) {
