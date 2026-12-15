@@ -350,8 +350,9 @@ internal class PaymentViewModel(
             while (clock() < deadline) {
                 try {
                     if (handleStatus(repository.getStatus(transactionId))) return@launch
-                } catch (e: IOException) {
-                } catch (e: HttpException) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
                 }
 
                 delay(POLL_INTERVAL_MS)

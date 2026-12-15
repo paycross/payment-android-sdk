@@ -130,6 +130,26 @@ class PaymentViewModelTest {
     }
 
     @Test
+    fun `poll survives an unexpected exception and completes on success`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        coEvery { repository.submitCard(any(), any()) } returns
+            SubmitCardResponse(true, "tx-2", null, null, null)
+        coEvery { repository.getStatus("tx-2") } throws RuntimeException("unexpected") andThen
+            StatusResponse("tx-2", "success", null, null, null, null)
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceUntilIdle()
+        vm.submitCard(context, newCard(), emptyMap())
+        advanceUntilIdle()
+
+        val result = vm.uiState.value.result as PayCrossResult.Success
+        assertEquals("tx-2", result.transactionId)
+        assertEquals(9999, result.amount)
+    }
+
+    @Test
     fun `unknown recovery fails closed and keeps what the server said`() = runTest(dispatcher.scheduler) {
         coEvery { repository.getSession(any(), any()) } returns
             sessionResponse(status = "open", latestTransactionId = null)
