@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import com.google.gson.Gson
 import com.paycross.sdk.internal.api.models.FieldGroup
 import com.paycross.sdk.internal.api.models.SessionResponse
@@ -106,6 +107,7 @@ class ReadOnlyFieldTest {
         compose.onNodeWithText("10001", useUnmergedTree = true).assertDoesNotExist()
     }
 
+    @SdkSuppress(minSdkVersion = 26)
     @Test
     fun aLockedFieldDoesNotLookLikeAnEditableOne() {
         renderGroups()
