@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Releases before 0.3.2 predate this file; they are recorded as `v*` git tags.
 
+## [0.9.2] - 2026-12-16
+
+### Fixed
+
+- After a Pay that got no server response, the next Pay resends the same request with the same Idempotency-Key.
+- Back, Cancel and swipe-dismiss do nothing while a payment is in flight. The 3-D Secure page's own cancel still works.
+- While a payment is in flight, every field, saved-card row, remove button and wallet button is disabled.
+- If the 3-D Secure device check or challenge page fails to load, the payment status is checked at once and then on the normal schedule, instead of waiting for the 8-minute deadline.
+- Expired saved cards are no longer listed or preselected.
+- Read-only fields are no longer validated.
+- Card-field errors appear after the first Pay attempt and clear as soon as the field becomes valid. Switching card clears them, and field-group errors clear on edit.
+- The first status checks after submit run about once a second, so a ready 3-D Secure page appears within about one second.
+- Returning from 3-D Secure to the form keeps the card number, expiry and name. The CVV is still cleared.
+- A failed session load shows an error with a Retry button instead of a form without saved cards.
+- Rotating the device during the 3-D Secure challenge keeps the bank page.
+- A second Google Pay tap while its sheet is opening is ignored. In PRODUCTION with no Google Pay merchant ID, the Google Pay button is hidden.
+
 ## [0.9.1] - 2026-12-16
 
 ### Fixed
@@ -572,7 +589,8 @@ Each entry here names what stops compiling and what to do about it.
   `VisualTransformation` over the raw digits. Pasted and prefilled numbers were
   never affected.
 
-[Unreleased]: https://github.com/paycross/payment-android-sdk/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/paycross/payment-android-sdk/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/paycross/payment-android-sdk/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/paycross/payment-android-sdk/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/paycross/payment-android-sdk/compare/v0.8.7...v0.9.0
 [0.8.7]: https://github.com/paycross/payment-android-sdk/compare/v0.8.5...v0.8.7
