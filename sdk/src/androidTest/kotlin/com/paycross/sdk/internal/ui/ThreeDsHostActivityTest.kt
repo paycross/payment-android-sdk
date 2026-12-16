@@ -21,7 +21,9 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.paycross.sdk.PayCross
+import com.paycross.sdk.PayCrossContract
 import com.paycross.sdk.PayCrossEnvironment
+import com.paycross.sdk.PayCrossResult
 import com.paycross.sdk.TestCardPrefill
 import com.paycross.sdk.internal.api.PayCrossApi
 import com.paycross.sdk.internal.api.models.SaveCardConfig
@@ -36,7 +38,6 @@ import com.paycross.sdk.internal.repository.PaymentRepository
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
@@ -104,6 +105,20 @@ class ThreeDsHostActivityTest {
 
     @Test
     @OptIn(ExperimentalTestApi::class)
+    fun backOnTheSessionLoadCancelsWithNoTransactionId() {
+        holdSession = true
+        launch()
+        compose.waitUntilExactlyOneExists(hasTestTag(TestTags.LOADING), WAIT_MS)
+        pressSystemBack()
+        compose.onNodeWithTag(TestTags.CANCEL_DIALOG).assertExists()
+        compose.onNodeWithTag(TestTags.CANCEL_CONFIRM).performClick()
+        compose.waitUntil(WAIT_MS) { scenario.state == Lifecycle.State.DESTROYED }
+        val result = PayCrossContract().parseResult(scenario.result.resultCode, scenario.result.resultData)
+        assertEquals(PayCrossResult.Cancelled(transactionId = null), result)
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
     fun theChallengeReplacesTheFormAndNamesItsPane() {
         threeDsStatus = "threeds_challenge"
         launch()
@@ -117,16 +132,17 @@ class ThreeDsHostActivityTest {
 
     @Test
     @OptIn(ExperimentalTestApi::class)
-    fun backDoesNothingDuringTheChallenge() {
+    fun backOnTheChallengeCancelsWithTheTransactionId() {
         threeDsStatus = "threeds_challenge"
         launch()
         submit()
         compose.waitUntilExactlyOneExists(hasTestTag(TestTags.THREE_DS), WAIT_MS)
         pressSystemBack()
-        compose.waitForIdle()
-        compose.onAllNodesWithTag(TestTags.CANCEL_DIALOG).assertCountEquals(0)
-        compose.onNodeWithTag(TestTags.THREE_DS).assertExists()
-        assertNotEquals(Lifecycle.State.DESTROYED, scenario.state)
+        compose.onNodeWithTag(TestTags.CANCEL_DIALOG).assertExists()
+        compose.onNodeWithTag(TestTags.CANCEL_CONFIRM).performClick()
+        compose.waitUntil(WAIT_MS) { scenario.state == Lifecycle.State.DESTROYED }
+        val result = PayCrossContract().parseResult(scenario.result.resultCode, scenario.result.resultData)
+        assertEquals(PayCrossResult.Cancelled(transactionId = "tx-1"), result)
     }
 
     @Test

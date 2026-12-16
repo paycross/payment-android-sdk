@@ -695,6 +695,27 @@ class PaymentViewModelTest {
     }
 
     @Test
+    fun `expired saved cards are neither listed nor preselected`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns sessionResponse(
+            sessionData(
+                savedCards = listOf(
+                    savedCard("expired-short").copy(expireMonth = "12", expireYear = "26"),
+                    savedCard("expired-long").copy(expireMonth = "12", expireYear = "2026"),
+                    savedCard("card-2")
+                ),
+                savedCardsConfig = SavedCardsConfig(allowRemoval = false, preselect = true)
+            )
+        )
+
+        val vm = viewModel(clock = { 1_800_000_000_000L })
+        vm.initialize(token)
+        advanceUntilIdle()
+
+        assertEquals(listOf("card-2"), vm.uiState.value.sessionData?.savedCards?.map { it.uuid })
+        assertEquals("card-2", vm.uiState.value.selectedSavedCardUuid)
+    }
+
+    @Test
     fun `no preselect leaves the form on a new card`() = runTest(dispatcher.scheduler) {
         coEvery { repository.getSession(any(), any()) } returns sessionResponse(
             sessionData(

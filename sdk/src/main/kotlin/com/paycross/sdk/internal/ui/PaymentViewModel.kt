@@ -13,6 +13,7 @@ import com.paycross.sdk.internal.api.JwtClaims
 import com.paycross.sdk.internal.api.JwtParser
 import com.paycross.sdk.internal.api.models.BrowserInfo
 import com.paycross.sdk.internal.api.models.CardData
+import com.paycross.sdk.internal.api.models.SavedCard
 import com.paycross.sdk.internal.api.models.SessionData
 import com.paycross.sdk.internal.api.models.SessionStatus
 import com.paycross.sdk.internal.api.models.StatusResponse
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.io.IOException
+import java.util.Calendar
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
@@ -118,7 +120,7 @@ internal class PaymentViewModel(
             _uiState.update {
                 it.copy(
                     isLoading = false,
-                    sessionData = session?.data,
+                    sessionData = session?.data?.withoutExpiredCards(),
                     claims = claims,
                     selectedSavedCardUuid = preselectedSavedCardUuid(session?.data)
                 )
@@ -162,7 +164,19 @@ internal class PaymentViewModel(
     }
 
     private fun preselectedSavedCardUuid(data: SessionData?): String? =
-        if (data?.preselectsSavedCard == true) data.savedCards?.firstOrNull()?.uuid else null
+        if (data?.preselectsSavedCard == true) data.savedCards?.firstOrNull { !it.isExpired() }?.uuid else null
+
+    private fun SessionData.withoutExpiredCards(): SessionData =
+        copy(savedCards = savedCards?.filterNot { it.isExpired() })
+
+    private fun SavedCard.isExpired(): Boolean {
+        val month = expireMonth.toIntOrNull() ?: return false
+        val rawYear = expireYear.toIntOrNull() ?: return false
+        val year = if (rawYear < 100) rawYear + 2000 else rawYear
+        val now = Calendar.getInstance().apply { timeInMillis = clock() }
+        return year < now.get(Calendar.YEAR) ||
+            (year == now.get(Calendar.YEAR) && month < now.get(Calendar.MONTH) + 1)
+    }
 
     fun selectSavedCard(uuid: String?) {
         if (_uiState.value.isLoading) return

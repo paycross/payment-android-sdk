@@ -195,6 +195,7 @@ internal fun CardFormScreen(
                     enabled = !isLoading,
                     onCardSelected = { picked ->
                         cvv = cvvAfterCardSelection(selectedSavedCardUuid, picked?.uuid, cvv)
+                        showCardErrors = false
                         onSavedCardSelected(picked?.uuid)
                     },
                     onCardRemoved = onSavedCardRemoved
