@@ -94,8 +94,10 @@ internal fun CardFormScreen(
     isLoading: Boolean = false,
     error: UiText? = null,
     googlePayAvailable: Boolean = false,
+    cardEntry: CardEntry? = null,
     onSavedCardSelected: (String?) -> Unit = {},
     onSavedCardRemoved: (String) -> Unit = {},
+    onCardEntryChange: (CardEntry) -> Unit = {},
     onGooglePay: (Map<String, Map<String, String>>) -> Unit = {},
     onSubmit: (CardFormData, Map<String, Map<String, String>>) -> Unit
 ) {
@@ -104,13 +106,15 @@ internal fun CardFormScreen(
     val fieldGroups = sessionData?.fieldGroups ?: emptyList()
 
     val prefill = PayCross.requireConfig().effectiveTestPrefill()
-    var cardNumber by rememberSaveable { mutableStateOf(prefill?.pan.orEmpty()) }
+    var cardNumber by rememberSaveable { mutableStateOf(cardEntry?.number ?: prefill?.pan.orEmpty()) }
     var expiry by rememberSaveable {
-        mutableStateOf(prefill?.let { it.expireMonth + it.expireYear.takeLast(2) }.orEmpty())
+        mutableStateOf(cardEntry?.expiry ?: prefill?.let { it.expireMonth + it.expireYear.takeLast(2) }.orEmpty())
     }
     // Not rememberSaveable: saved state outlives the process, and PCI DSS 3.3.1 forbids keeping the CVV after authorization.
     var cvv by remember { mutableStateOf(prefill?.cvv.orEmpty()) }
-    var cardholderName by rememberSaveable { mutableStateOf(prefill?.cardholderName.orEmpty()) }
+    var cardholderName by rememberSaveable {
+        mutableStateOf(cardEntry?.cardholderName ?: prefill?.cardholderName.orEmpty())
+    }
     var saveCard by rememberSaveable { mutableStateOf(prefill?.saveCard ?: false) }
     var showCardErrors by rememberSaveable { mutableStateOf(false) }
     var showFieldErrors by rememberSaveable { mutableStateOf(false) }
@@ -141,6 +145,10 @@ internal fun CardFormScreen(
             cvv = ""
         }
         cvvOwnerUuid = selectedSavedCardUuid
+    }
+
+    LaunchedEffect(cardNumber, expiry, cardholderName) {
+        onCardEntryChange(CardEntry(cardNumber, expiry, cardholderName))
     }
 
     val validation = validateForm(

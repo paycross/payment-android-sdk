@@ -36,6 +36,8 @@
 
     <string name="paycross_error_invalid_token">Invalid session token</string>
     <string name="paycross_session_expired">This payment session has expired. Start again.</string>
+    <string name="paycross_session_load_failed">We could not load your payment session.</string>
+    <string name="paycross_retry">Retry</string>
     <string name="paycross_error_payment_failed">Payment failed. Please try again.</string>
     <string name="paycross_error_network">Network error. Please try again.</string>
     <string name="paycross_error_submission_failed">Payment submission failed</string>

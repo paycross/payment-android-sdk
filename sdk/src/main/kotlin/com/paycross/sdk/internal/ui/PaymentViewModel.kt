@@ -43,6 +43,12 @@ import java.util.Calendar
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
+internal data class CardEntry(
+    val number: String,
+    val expiry: String,
+    val cardholderName: String
+)
+
 internal data class PaymentUiState(
     val isLoading: Boolean = true,
     val error: UiText? = null,
@@ -51,7 +57,9 @@ internal data class PaymentUiState(
     val threeDs: ThreeDsUi? = null,
     val result: PayCrossResult? = null,
     val googlePayAvailable: Boolean = false,
-    val selectedSavedCardUuid: String? = null
+    val selectedSavedCardUuid: String? = null,
+    val cardEntry: CardEntry? = null,
+    val sessionLoadFailed: Boolean = false
 )
 
 internal data class ThreeDsUi(
@@ -67,13 +75,14 @@ internal class PaymentViewModel(
     private val clock: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(PaymentUiState())
+    private val _uiState = MutableStateFlow(PaymentUiState(cardEntry = restoredCardEntry()))
     val uiState: StateFlow<PaymentUiState> = _uiState.asStateFlow()
 
     private var pollJob: Job? = null
     private var sessionExpiryJob: Job? = null
     private val handledThreeDsActions = mutableSetOf<String>()
     private var unansweredSubmit: Pair<String, SubmitCardRequest>? = null
+    private var googlePayPending = false
 
     // Added on the UI thread and removed on a background dispatcher, so the set must be concurrent. add() returning false is the guard against a second confirm.
     private val removalsInFlight: MutableSet<String> =
@@ -112,17 +121,19 @@ internal class PaymentViewModel(
             val session = try {
                 repository.getSession(claims.sessionId, token)
             } catch (e: IOException) {
-                null
+                failSessionLoad()
+                return@launch
             } catch (e: HttpException) {
-                null
+                failSessionLoad()
+                return@launch
             }
 
             _uiState.update {
                 it.copy(
                     isLoading = false,
-                    sessionData = session?.data?.withoutExpiredCards(),
+                    sessionData = session.data?.withoutExpiredCards(),
                     claims = claims,
-                    selectedSavedCardUuid = preselectedSavedCardUuid(session?.data)
+                    selectedSavedCardUuid = preselectedSavedCardUuid(session.data)
                 )
             }
 
@@ -153,6 +164,15 @@ internal class PaymentViewModel(
         }
     }
 
+    fun retrySessionLoad() {
+        _uiState.update { it.copy(isLoading = true, sessionLoadFailed = false) }
+        initialize(sessionToken)
+    }
+
+    private fun failSessionLoad() {
+        _uiState.update { it.copy(isLoading = false, sessionLoadFailed = true) }
+    }
+
     private fun failInitialization(message: UiText) {
         _uiState.update {
             it.copy(
@@ -181,6 +201,22 @@ internal class PaymentViewModel(
     fun selectSavedCard(uuid: String?) {
         if (_uiState.value.isLoading) return
         _uiState.update { it.copy(selectedSavedCardUuid = uuid) }
+    }
+
+    fun onCardEntryChange(entry: CardEntry) {
+        savedStateHandle[KEY_CARD_NUMBER] = entry.number
+        savedStateHandle[KEY_CARD_EXPIRY] = entry.expiry
+        savedStateHandle[KEY_CARD_NAME] = entry.cardholderName
+        _uiState.update { it.copy(cardEntry = entry) }
+    }
+
+    private fun restoredCardEntry(): CardEntry? {
+        val number = savedStateHandle.get<String>(KEY_CARD_NUMBER) ?: return null
+        return CardEntry(
+            number = number,
+            expiry = savedStateHandle.get<String>(KEY_CARD_EXPIRY).orEmpty(),
+            cardholderName = savedStateHandle.get<String>(KEY_CARD_NAME).orEmpty()
+        )
     }
 
     fun removeSavedCard(uuid: String) {
@@ -262,12 +298,20 @@ internal class PaymentViewModel(
     }
 
     // SavedStateHandle, so a process death while the Google Pay sheet is up (it runs in Google's UI) still submits the entered values.
-    fun onGooglePaySheetOpened(fieldValues: Map<String, Map<String, String>>) {
+    fun onGooglePaySheetOpened(fieldValues: Map<String, Map<String, String>>): Boolean {
+        if (googlePayPending) return false
+        googlePayPending = true
         savedStateHandle[KEY_GOOGLE_PAY_FIELDS] =
             HashMap(fieldValues.mapValues { HashMap(it.value) })
+        return true
+    }
+
+    fun onGooglePaySheetClosed() {
+        googlePayPending = false
     }
 
     fun onGooglePayFailed() {
+        googlePayPending = false
         _uiState.update { it.copy(isLoading = false, error = PAYMENT_FAILED) }
     }
 
@@ -518,6 +562,9 @@ internal class PaymentViewModel(
         private const val KEY_TRANSACTION_ID = "transaction_id"
         private const val KEY_LAST_TRANSACTION_ID = "last_transaction_id"
         private const val KEY_GOOGLE_PAY_FIELDS = "google_pay_field_values"
+        private const val KEY_CARD_NUMBER = "card_number"
+        private const val KEY_CARD_EXPIRY = "card_expiry"
+        private const val KEY_CARD_NAME = "card_name"
 
         private const val MAX_SUBMIT_ATTEMPTS = 5
         private const val POLL_DEADLINE_MS = 8 * 60 * 1000L

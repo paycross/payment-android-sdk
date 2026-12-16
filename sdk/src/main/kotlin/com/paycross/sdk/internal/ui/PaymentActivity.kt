@@ -258,6 +258,7 @@ private fun PaymentScreen(
     val googlePayLauncher = rememberLauncherForActivityResult(
         TaskResultContracts.GetPaymentDataResult()
     ) { taskResult ->
+        viewModel.onGooglePaySheetClosed()
         when (taskResult.status.statusCode) {
             CommonStatusCodes.SUCCESS ->
                 taskResult.result?.toJson()?.let { viewModel.submitGooglePay(context, it) }
@@ -269,8 +270,10 @@ private fun PaymentScreen(
 
     LaunchedEffect(uiState.claims, uiState.sessionData) {
         if (uiState.claims == null) return@LaunchedEffect
+        val config = PayCross.requireConfig()
         val ready = paymentsClient != null &&
             GooglePayRequests.isSessionEligible(uiState.sessionData) &&
+            GooglePayRequests.isMerchantConfigured(config.environment, config.googlePayMerchantId) &&
             GooglePayClient.isReadyToPay(paymentsClient)
         viewModel.onGooglePayReadiness(ready)
     }
@@ -300,6 +303,17 @@ private fun PaymentScreen(
                         .testTag(TestTags.THREE_DS)
                 )
             }
+            uiState.sessionLoadFailed -> {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(pcStringResource(R.string.paycross_session_load_failed))
+                    TextButton(onClick = viewModel::retrySessionLoad) {
+                        Text(pcStringResource(R.string.paycross_retry))
+                    }
+                }
+            }
             uiState.claims != null -> {
                 CardFormScreen(
                     claims = uiState.claims!!,
@@ -308,22 +322,25 @@ private fun PaymentScreen(
                     isLoading = uiState.isLoading,
                     error = uiState.error,
                     googlePayAvailable = uiState.googlePayAvailable,
+                    cardEntry = uiState.cardEntry,
                     onSavedCardSelected = viewModel::selectSavedCard,
                     onSavedCardRemoved = viewModel::removeSavedCard,
+                    onCardEntryChange = viewModel::onCardEntryChange,
                     onGooglePay = { fieldValues ->
-                        viewModel.onGooglePaySheetOpened(fieldValues)
-                        val claims = uiState.claims
-                        if (paymentsClient == null || claims == null) {
-                            viewModel.onGooglePayFailed()
-                        } else {
-                            // Google Pay's resolution must start from the same user gesture, so it is launched from the completion listener.
-                            GooglePayClient.loadPaymentDataTask(
-                                client = paymentsClient,
-                                claims = claims,
-                                sessionData = uiState.sessionData,
-                                googlePayMerchantId = PayCross.requireConfig().googlePayMerchantId,
-                                totalPriceLabel = totalLabel
-                            ).addOnCompleteListener(googlePayLauncher::launch)
+                        if (viewModel.onGooglePaySheetOpened(fieldValues)) {
+                            val claims = uiState.claims
+                            if (paymentsClient == null || claims == null) {
+                                viewModel.onGooglePayFailed()
+                            } else {
+                                // Google Pay's resolution must start from the same user gesture, so it is launched from the completion listener.
+                                GooglePayClient.loadPaymentDataTask(
+                                    client = paymentsClient,
+                                    claims = claims,
+                                    sessionData = uiState.sessionData,
+                                    googlePayMerchantId = PayCross.requireConfig().googlePayMerchantId,
+                                    totalPriceLabel = totalLabel
+                                ).addOnCompleteListener(googlePayLauncher::launch)
+                            }
                         }
                     },
                     onSubmit = { card, fieldValues ->

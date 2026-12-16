@@ -1335,6 +1335,75 @@ class PaymentViewModelTest {
             )
         }
 
+    @Test
+    fun `card number expiry and name survive the 3DS challenge and a process restore`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession("session-123", token) } returns
+            sessionResponse(status = "open", latestTransactionId = "tx-42")
+        coEvery { repository.getStatus("tx-42") } returns
+            StatusResponse("tx-42", "threeds_challenge", null, null, challengeAction(), null)
+        val savedState = SavedStateHandle()
+        val entry = CardEntry(number = "4111111111111111", expiry = "12/30", cardholderName = "JOHN DOE")
+
+        val vm = PaymentViewModel(
+            savedStateHandle = savedState,
+            repository = repository,
+            dispatcher = dispatcher,
+            browserInfoProvider = { browserInfo() },
+            clock = virtualClock()
+        )
+        vm.initialize(token)
+        vm.onCardEntryChange(entry)
+        advanceTimeBy(FIRST_POLL_MS)
+        dispatcher.scheduler.runCurrent()
+        assertTrue(vm.uiState.value.threeDs?.isChallenge == true)
+        assertEquals(entry, vm.uiState.value.cardEntry)
+
+        val restored = PaymentViewModel(
+            savedStateHandle = savedState,
+            repository = repository,
+            dispatcher = dispatcher,
+            browserInfoProvider = { browserInfo() },
+            clock = virtualClock()
+        )
+        assertEquals(entry, restored.uiState.value.cardEntry)
+    }
+
+    @Test
+    fun `a failed session load shows the error and retry loads the session again`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession("session-123", token) } throws IOException("offline")
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.sessionLoadFailed)
+        assertFalse(vm.uiState.value.isLoading)
+
+        coEvery { repository.getSession("session-123", token) } returns
+            sessionResponse(sessionData(googlePay = true))
+        vm.retrySessionLoad()
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.sessionLoadFailed)
+        assertNotNull(vm.uiState.value.claims)
+        coVerify(exactly = 2) { repository.getSession("session-123", token) }
+    }
+
+    @Test
+    fun `a second google pay tap is ignored until the sheet closes`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(sessionData(googlePay = true))
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceUntilIdle()
+
+        assertTrue(vm.onGooglePaySheetOpened(mapOf("billing_address" to mapOf("country" to "US"))))
+        assertFalse(vm.onGooglePaySheetOpened(mapOf("billing_address" to mapOf("country" to "US"))))
+
+        vm.onGooglePaySheetClosed()
+        assertTrue(vm.onGooglePaySheetOpened(mapOf("billing_address" to mapOf("country" to "US"))))
+    }
+
     private fun sessionResponse(status: String, latestTransactionId: String?) =
         SessionResponse("session-123", status, latestTransactionId, null)
 
