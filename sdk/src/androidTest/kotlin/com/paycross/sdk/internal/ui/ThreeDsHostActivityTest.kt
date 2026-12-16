@@ -107,8 +107,10 @@ class ThreeDsHostActivityTest {
     @OptIn(ExperimentalTestApi::class)
     fun backOnTheSessionLoadCancelsWithNoTransactionId() {
         holdSession = true
-        launch()
-        compose.waitUntilExactlyOneExists(hasTestTag(TestTags.LOADING), WAIT_MS)
+        launchForResult()
+        compose.waitUntil(WAIT_MS) {
+            compose.onAllNodes(hasContentDescription("Loading payment...")).fetchSemanticsNodes().isNotEmpty()
+        }
         pressSystemBack()
         compose.onNodeWithTag(TestTags.CANCEL_DIALOG).assertExists()
         compose.onNodeWithTag(TestTags.CANCEL_CONFIRM).performClick()
@@ -134,7 +136,7 @@ class ThreeDsHostActivityTest {
     @OptIn(ExperimentalTestApi::class)
     fun backOnTheChallengeCancelsWithTheTransactionId() {
         threeDsStatus = "threeds_challenge"
-        launch()
+        launchForResult()
         submit()
         compose.waitUntilExactlyOneExists(hasTestTag(TestTags.THREE_DS), WAIT_MS)
         pressSystemBack()
@@ -160,6 +162,12 @@ class ThreeDsHostActivityTest {
         ).assertCountEquals(0)
         compose.onNodeWithTag(TestTags.THREE_DS).assertDoesNotExist()
         compose.onNodeWithTag(TestTags.LOADING).assertExists()
+    }
+
+    private fun launchForResult() {
+        scenario = ActivityScenario.launchActivityForResult<PaymentActivity>(
+            PaymentActivity.newIntent(InstrumentationRegistry.getInstrumentation().targetContext, token)
+        )
     }
 
     private fun launch() {
