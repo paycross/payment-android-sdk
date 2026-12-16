@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Releases before 0.3.2 predate this file; they are recorded as `v*` git tags.
 
+## [0.9.1] - 2026-12-16
+
+### Fixed
+
+- After tapping Pay, the CVV field no longer shows "Enter a valid CVV" while the payment is processing.
+
 ## [0.9.0] - 2026-12-15
 
 ### Added
@@ -566,7 +572,8 @@ Each entry here names what stops compiling and what to do about it.
   `VisualTransformation` over the raw digits. Pasted and prefilled numbers were
   never affected.
 
-[Unreleased]: https://github.com/paycross/payment-android-sdk/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/paycross/payment-android-sdk/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/paycross/payment-android-sdk/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/paycross/payment-android-sdk/compare/v0.8.7...v0.9.0
 [0.8.7]: https://github.com/paycross/payment-android-sdk/compare/v0.8.5...v0.8.7
 [0.8.5]: https://github.com/paycross/payment-android-sdk/compare/v0.8.4...v0.8.5

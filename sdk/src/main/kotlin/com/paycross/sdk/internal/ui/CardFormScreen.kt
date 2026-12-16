@@ -254,15 +254,16 @@ internal fun CardFormScreen(
             amount = formattedAmount,
             isLoading = isLoading,
             onClick = {
-                showCardErrors = true
                 showFieldErrors = true
-                if (validation.isValid && fieldGroupErrors.isEmpty()) {
+                val click = payClick(validation.isValid && fieldGroupErrors.isEmpty(), cvv)
+                if (click.submit) {
                     onSubmit(
                         buildFormData(isNewCard, selectedSavedCard, cardNumber, expiry, cvv, cardholderName, saveCard),
                         FieldGroupLogic.submissionValues(fieldGroups, fieldValues, optedInGroups)
                     )
-                    cvv = ""
                 }
+                cvv = click.cvv
+                showCardErrors = click.showCardErrors
             }
         )
     }
@@ -333,7 +334,9 @@ private fun NewCardForm(
 
 @Composable
 private fun cardFieldError(showErrors: Boolean, valid: Boolean, @StringRes message: Int): String? =
-    if (showErrors && !valid) pcStringResource(message) else null
+    if (showsCardFieldError(showErrors, valid)) pcStringResource(message) else null
+
+internal fun showsCardFieldError(showErrors: Boolean, valid: Boolean): Boolean = showErrors && !valid
 
 @Composable
 private fun SaveCardCheckbox(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
@@ -464,6 +467,16 @@ internal fun cvvAfterCardSelection(
     pickedUuid: String?,
     cvv: String
 ): String = if (selectedUuid == pickedUuid) cvv else ""
+
+internal data class PayClick(val submit: Boolean, val cvv: String, val showCardErrors: Boolean)
+
+// WHY: the CVV is wiped once sent, and the form stays composed behind the loader, so errors are reset with it or the wiped CVV shows as invalid.
+internal fun payClick(isFormValid: Boolean, cvv: String): PayClick =
+    if (isFormValid) {
+        PayClick(submit = true, cvv = "", showCardErrors = false)
+    } else {
+        PayClick(submit = false, cvv = cvv, showCardErrors = true)
+    }
 
 internal fun validateForm(
     isNewCard: Boolean,
