@@ -64,7 +64,7 @@ internal object FieldGroupLogic {
             val groupValues = values[group.key].orEmpty()
             for (field in group.fields.orEmpty()) {
                 val state = computeFieldState(field, groupValues)
-                if (!state.visible) continue
+                if (!state.visible || state.readonly) continue
 
                 val value = groupValues[field.name].orEmpty()
                 if (state.required && value.isBlank()) {

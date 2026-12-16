@@ -35,6 +35,8 @@
 
     <string name="paycross_error_invalid_token">Jeton de session invalide</string>
     <string name="paycross_session_expired">Votre session de paiement a expiré. Veuillez recommencer.</string>
+    <string name="paycross_session_load_failed">Impossible de charger votre session de paiement.</string>
+    <string name="paycross_retry">Réessayer</string>
     <string name="paycross_error_payment_failed">Le paiement a échoué. Veuillez réessayer.</string>
     <string name="paycross_error_network">Erreur réseau. Veuillez réessayer.</string>
     <string name="paycross_error_submission_failed">Échec de l\'envoi du paiement</string>

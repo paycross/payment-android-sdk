@@ -51,6 +51,7 @@ internal fun FieldGroupsSection(
     optedInGroups: Set<String>,
     onOptInChange: (group: String, optedIn: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    locked: Boolean = false,
     onValueChange: (group: String, field: String, value: String) -> Unit
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -60,6 +61,7 @@ internal fun FieldGroupsSection(
                 groupValues = values[group.key].orEmpty(),
                 errors = errors,
                 optedIn = group.key in optedInGroups,
+                locked = locked,
                 onOptInChange = { onOptInChange(group.key, it) },
                 onValueChange = { field, value -> onValueChange(group.key, field, value) }
             )
@@ -73,6 +75,7 @@ private fun FieldGroupCard(
     groupValues: Map<String, String>,
     errors: Map<String, UiText>,
     optedIn: Boolean,
+    locked: Boolean,
     onOptInChange: (Boolean) -> Unit,
     onValueChange: (field: String, value: String) -> Unit
 ) {
@@ -86,6 +89,7 @@ private fun FieldGroupCard(
                 groupKey = group.key,
                 caption = group.localizedLabel(language) ?: group.key,
                 checked = optedIn,
+                locked = locked,
                 onCheckedChange = onOptInChange
             )
         } else {
@@ -110,6 +114,7 @@ private fun FieldGroupCard(
                     value = groupValues[field.name].orEmpty(),
                     state = state,
                     error = error,
+                    locked = locked,
                     onValueChange = { onValueChange(field.name, it) }
                 )
             } else {
@@ -119,6 +124,7 @@ private fun FieldGroupCard(
                     value = groupValues[field.name].orEmpty(),
                     state = state,
                     error = error,
+                    locked = locked,
                     onValueChange = { onValueChange(field.name, it) }
                 )
             }
@@ -131,6 +137,7 @@ private fun OptInToggle(
     groupKey: String,
     caption: String,
     checked: Boolean,
+    locked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
@@ -139,10 +146,10 @@ private fun OptInToggle(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = MIN_TOUCH_TARGET)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .toggleable(value = checked, enabled = !locked, role = Role.Switch, onValueChange = onCheckedChange)
             .testTag(TestTags.groupOptIn(groupKey))
     ) {
-        Switch(checked = checked, onCheckedChange = null)
+        Switch(checked = checked, enabled = !locked, onCheckedChange = null)
         Text(text = caption, style = MaterialTheme.typography.titleSmall)
     }
 }
@@ -154,6 +161,7 @@ private fun TextInputField(
     value: String,
     state: FieldState,
     error: UiText?,
+    locked: Boolean,
     onValueChange: (String) -> Unit
 ) {
     val language = LocalPayCrossLanguage.current
@@ -165,7 +173,7 @@ private fun TextInputField(
         label = { Text(marked(label, state.required)) },
         placeholder = if (state.readonly) null else field.localizedPlaceholder(language)?.let { { Text(it) } },
         readOnly = state.readonly,
-        locked = state.readonly,
+        locked = state.readonly || locked,
         isError = error != null,
         supportingText = error?.let { { ErrorText(groupKey, field.name, it) } },
         singleLine = true,
@@ -217,6 +225,7 @@ private fun SelectField(
     value: String,
     state: FieldState,
     error: UiText?,
+    locked: Boolean,
     onValueChange: (String) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -237,7 +246,7 @@ private fun SelectField(
             valueIsPrompt = showsPrompt,
             onValueChange = {},
             readOnly = true,
-            locked = state.readonly,
+            locked = state.readonly || locked,
             label = { Text(marked(label, state.required)) },
             isError = error != null,
             supportingText = error?.let { { ErrorText(groupKey, field.name, it) } },

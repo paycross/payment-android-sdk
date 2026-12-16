@@ -107,6 +107,27 @@ class PaymentViewModelTest {
     }
 
     @Test
+    fun `a payment in flight resumes with the loader on after process death`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession("session-123", token) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        coEvery { repository.getStatus("tx-60") } returns
+            StatusResponse("tx-60", "processing", null, null, null, null)
+
+        val vm = PaymentViewModel(
+            savedStateHandle = SavedStateHandle(mapOf("transaction_id" to "tx-60")),
+            repository = repository,
+            dispatcher = dispatcher,
+            browserInfoProvider = { browserInfo() },
+            clock = virtualClock()
+        )
+        vm.initialize(token)
+        dispatcher.scheduler.runCurrent()
+
+        assertTrue(vm.uiState.value.isLoading)
+        coVerify { repository.getStatus("tx-60") }
+    }
+
+    @Test
     fun `expired session fails with restart`() = runTest(dispatcher.scheduler) {
         coEvery { repository.getSession(any(), any()) } returns
             sessionResponse(status = "expired", latestTransactionId = null)
@@ -311,6 +332,59 @@ class PaymentViewModelTest {
     }
 
     @Test
+    fun `a Pay that got no response reuses its idempotency key`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+
+        val keys = mutableListOf<String>()
+        coEvery { repository.submitCard(capture(keys), any()) } throws IOException("down") andThen
+            SubmitCardResponse(true, "tx-70", null, null, null)
+        coEvery { repository.getStatus("tx-70") } returns
+            StatusResponse("tx-70", "success", 9999, "EUR", null, null)
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceUntilIdle()
+        vm.submitCard(context, newCard(), emptyMap())
+        advanceUntilIdle()
+        assertNotNull(vm.uiState.value.error)
+
+        vm.submitCard(context, newCard(), emptyMap())
+        advanceUntilIdle()
+
+        assertEquals(2, keys.size)
+        assertEquals(keys[0], keys[1])
+        assertTrue(vm.uiState.value.result is PayCrossResult.Success)
+    }
+
+    @Test
+    fun `a Pay after a server decline gets a new idempotency key`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+
+        val keys = mutableListOf<String>()
+        coEvery { repository.submitCard(capture(keys), any()) } returns
+            SubmitCardResponse(false, null, null, "declined", null) andThen
+            SubmitCardResponse(true, "tx-71", null, null, null)
+        coEvery { repository.getStatus("tx-71") } returns
+            StatusResponse("tx-71", "success", 9999, "EUR", null, null)
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceUntilIdle()
+        vm.submitCard(context, newCard(), emptyMap())
+        advanceUntilIdle()
+        assertNotNull(vm.uiState.value.error)
+
+        vm.submitCard(context, newCard(), emptyMap())
+        advanceUntilIdle()
+
+        assertEquals(2, keys.size)
+        assertNotEquals(keys[0], keys[1])
+        assertTrue(vm.uiState.value.result is PayCrossResult.Success)
+    }
+
+    @Test
     fun `retryable failure re-arms the form instead of finishing`() = runTest(dispatcher.scheduler) {
         coEvery { repository.getSession(any(), any()) } returns
             sessionResponse(status = "open", latestTransactionId = null)
@@ -406,7 +480,7 @@ class PaymentViewModelTest {
         vm.initialize(token)
         advanceTimeBy(FORM_SETTLE_MS)
         vm.submitCard(context, newCard(), emptyMap())
-        advanceTimeBy(FIRST_POLL_MS)
+        advanceTimeBy(500)
         dispatcher.scheduler.runCurrent()
 
         assertNotNull(vm.uiState.value.threeDs)
@@ -621,6 +695,27 @@ class PaymentViewModelTest {
     }
 
     @Test
+    fun `expired saved cards are neither listed nor preselected`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns sessionResponse(
+            sessionData(
+                savedCards = listOf(
+                    savedCard("expired-short").copy(expireMonth = "12", expireYear = "26"),
+                    savedCard("expired-long").copy(expireMonth = "12", expireYear = "2026"),
+                    savedCard("card-2")
+                ),
+                savedCardsConfig = SavedCardsConfig(allowRemoval = false, preselect = true)
+            )
+        )
+
+        val vm = viewModel(clock = { 1_800_000_000_000L })
+        vm.initialize(token)
+        advanceUntilIdle()
+
+        assertEquals(listOf("card-2"), vm.uiState.value.sessionData?.savedCards?.map { it.uuid })
+        assertEquals("card-2", vm.uiState.value.selectedSavedCardUuid)
+    }
+
+    @Test
     fun `no preselect leaves the form on a new card`() = runTest(dispatcher.scheduler) {
         coEvery { repository.getSession(any(), any()) } returns sessionResponse(
             sessionData(
@@ -763,7 +858,7 @@ class PaymentViewModelTest {
         vm.initialize(token)
         advanceUntilIdle()
         vm.submitCard(context, newCard(), emptyMap())
-        advanceTimeBy(FIRST_POLL_MS)
+        advanceTimeBy(500)
 
         assertTrue(vm.uiState.value.isLoading)
         vm.removeSavedCard("card-1")
@@ -771,6 +866,32 @@ class PaymentViewModelTest {
 
         coVerify(exactly = 0) { repository.removeSavedCard(any(), any()) }
         assertEquals(listOf("card-1"), vm.uiState.value.sessionData?.savedCards?.map { it.uuid })
+    }
+
+    @Test
+    fun `a saved card cannot be selected while a payment is in flight`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns sessionResponse(
+            sessionData(
+                savedCards = listOf(savedCard("card-1"), savedCard("card-2")),
+                savedCardsConfig = SavedCardsConfig(allowRemoval = true, preselect = true)
+            )
+        )
+        coEvery { repository.submitCard(any(), any()) } returns
+            SubmitCardResponse(true, "tx-61", null, null, null)
+        coEvery { repository.getStatus("tx-61") } returns
+            StatusResponse("tx-61", "processing", null, null, null, null)
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceUntilIdle()
+        vm.selectSavedCard("card-1")
+        vm.submitCard(context, newCard(), emptyMap())
+        dispatcher.scheduler.runCurrent()
+
+        assertTrue(vm.uiState.value.isLoading)
+        vm.selectSavedCard("card-2")
+
+        assertEquals("card-1", vm.uiState.value.selectedSavedCardUuid)
     }
 
     @Test
@@ -878,7 +999,7 @@ class PaymentViewModelTest {
         assertFalse(vm.uiState.value.isLoading)
 
         advanceTimeBy(FORM_SETTLE_MS)
-        coVerify(exactly = 2) { repository.getStatus("tx-40") }
+        coVerify(exactly = 3) { repository.getStatus("tx-40") }
     }
 
     @Test
@@ -952,7 +1073,7 @@ class PaymentViewModelTest {
 
         val vm = viewModel()
         vm.initialize(token)
-        advanceTimeBy(FIRST_POLL_MS)
+        advanceTimeBy(500)
         testScheduler.runCurrent()
 
         vm.onThreeDsLoadFailed()
@@ -971,18 +1092,60 @@ class PaymentViewModelTest {
 
         val vm = viewModel()
         vm.initialize(token)
-        advanceTimeBy(FIRST_POLL_MS)
+        advanceTimeBy(500)
         dispatcher.scheduler.runCurrent()
         assertTrue(vm.uiState.value.threeDs?.isChallenge == false)
 
         vm.onThreeDsLoadFailed()
         dispatcher.scheduler.runCurrent()
         assertNull(vm.uiState.value.threeDs)
-        assertNull(vm.uiState.value.result)
+        assertTrue(vm.uiState.value.result is PayCrossResult.Success)
 
         advanceTimeBy(2_500)
         dispatcher.scheduler.runCurrent()
         assertTrue(vm.uiState.value.result is PayCrossResult.Success)
+    }
+
+    @Test
+    fun `a 3DS device-check load failure requests the status at once`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = "tx-44")
+        val action = ThreeDsAction("https://acs.bank.com/3ds/method", "POST", mapOf("threeDSMethodData" to "abc"))
+        coEvery { repository.getStatus("tx-44") } returns
+            StatusResponse("tx-44", "threeds_fingerprint", null, null, action, null) andThen
+            StatusResponse("tx-44", "processing", null, null, null, null)
+
+        val vm = viewModel()
+        vm.initialize(token)
+        dispatcher.scheduler.runCurrent()
+        assertNotNull(vm.uiState.value.threeDs)
+
+        vm.onThreeDsLoadFailed()
+        dispatcher.scheduler.runCurrent()
+
+        assertNull(vm.uiState.value.threeDs)
+        coVerify(exactly = 2) { repository.getStatus("tx-44") }
+    }
+
+    @Test
+    fun `status polling runs every second for 15 seconds then every two seconds`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        coEvery { repository.submitCard(any(), any()) } returns
+            SubmitCardResponse(true, "tx-50", null, null, null)
+        val polls = mutableListOf<Long>()
+        coEvery { repository.getStatus("tx-50") } answers {
+            polls += testScheduler.currentTime
+            StatusResponse("tx-50", "processing", null, null, null, null)
+        }
+
+        val vm = viewModel()
+        vm.initialize(token)
+        dispatcher.scheduler.runCurrent()
+        vm.submitCard(context, newCard(), emptyMap())
+        advanceTimeBy(18_000)
+
+        assertEquals(List(15) { 1_000L } + 2_000L, polls.zipWithNext { a, b -> b - a })
     }
 
     @Test
@@ -1171,6 +1334,75 @@ class PaymentViewModelTest {
                 vm.uiState.value.error
             )
         }
+
+    @Test
+    fun `card number expiry and name survive the 3DS challenge and a process restore`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession("session-123", token) } returns
+            sessionResponse(status = "open", latestTransactionId = "tx-42")
+        coEvery { repository.getStatus("tx-42") } returns
+            StatusResponse("tx-42", "threeds_challenge", null, null, challengeAction(), null)
+        val savedState = SavedStateHandle()
+        val entry = CardEntry(number = "4111111111111111", expiry = "12/30", cardholderName = "JOHN DOE")
+
+        val vm = PaymentViewModel(
+            savedStateHandle = savedState,
+            repository = repository,
+            dispatcher = dispatcher,
+            browserInfoProvider = { browserInfo() },
+            clock = virtualClock()
+        )
+        vm.initialize(token)
+        vm.onCardEntryChange(entry)
+        advanceTimeBy(FIRST_POLL_MS)
+        dispatcher.scheduler.runCurrent()
+        assertTrue(vm.uiState.value.threeDs?.isChallenge == true)
+        assertEquals(entry, vm.uiState.value.cardEntry)
+
+        val restored = PaymentViewModel(
+            savedStateHandle = savedState,
+            repository = repository,
+            dispatcher = dispatcher,
+            browserInfoProvider = { browserInfo() },
+            clock = virtualClock()
+        )
+        assertEquals(entry, restored.uiState.value.cardEntry)
+    }
+
+    @Test
+    fun `a failed session load shows the error and retry loads the session again`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession("session-123", token) } throws IOException("offline")
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.sessionLoadFailed)
+        assertFalse(vm.uiState.value.isLoading)
+
+        coEvery { repository.getSession("session-123", token) } returns
+            sessionResponse(sessionData(googlePay = true))
+        vm.retrySessionLoad()
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.sessionLoadFailed)
+        assertNotNull(vm.uiState.value.claims)
+        coVerify(exactly = 2) { repository.getSession("session-123", token) }
+    }
+
+    @Test
+    fun `a second google pay tap is ignored until the sheet closes`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(sessionData(googlePay = true))
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceUntilIdle()
+
+        assertTrue(vm.onGooglePaySheetOpened(mapOf("billing_address" to mapOf("country" to "US"))))
+        assertFalse(vm.onGooglePaySheetOpened(mapOf("billing_address" to mapOf("country" to "US"))))
+
+        vm.onGooglePaySheetClosed()
+        assertTrue(vm.onGooglePaySheetOpened(mapOf("billing_address" to mapOf("country" to "US"))))
+    }
 
     private fun sessionResponse(status: String, latestTransactionId: String?) =
         SessionResponse("session-123", status, latestTransactionId, null)

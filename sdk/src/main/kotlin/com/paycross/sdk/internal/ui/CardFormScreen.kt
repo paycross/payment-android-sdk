@@ -94,8 +94,10 @@ internal fun CardFormScreen(
     isLoading: Boolean = false,
     error: UiText? = null,
     googlePayAvailable: Boolean = false,
+    cardEntry: CardEntry? = null,
     onSavedCardSelected: (String?) -> Unit = {},
     onSavedCardRemoved: (String) -> Unit = {},
+    onCardEntryChange: (CardEntry) -> Unit = {},
     onGooglePay: (Map<String, Map<String, String>>) -> Unit = {},
     onSubmit: (CardFormData, Map<String, Map<String, String>>) -> Unit
 ) {
@@ -104,13 +106,15 @@ internal fun CardFormScreen(
     val fieldGroups = sessionData?.fieldGroups ?: emptyList()
 
     val prefill = PayCross.requireConfig().effectiveTestPrefill()
-    var cardNumber by rememberSaveable { mutableStateOf(prefill?.pan.orEmpty()) }
+    var cardNumber by rememberSaveable { mutableStateOf(cardEntry?.number ?: prefill?.pan.orEmpty()) }
     var expiry by rememberSaveable {
-        mutableStateOf(prefill?.let { it.expireMonth + it.expireYear.takeLast(2) }.orEmpty())
+        mutableStateOf(cardEntry?.expiry ?: prefill?.let { it.expireMonth + it.expireYear.takeLast(2) }.orEmpty())
     }
     // Not rememberSaveable: saved state outlives the process, and PCI DSS 3.3.1 forbids keeping the CVV after authorization.
     var cvv by remember { mutableStateOf(prefill?.cvv.orEmpty()) }
-    var cardholderName by rememberSaveable { mutableStateOf(prefill?.cardholderName.orEmpty()) }
+    var cardholderName by rememberSaveable {
+        mutableStateOf(cardEntry?.cardholderName ?: prefill?.cardholderName.orEmpty())
+    }
     var saveCard by rememberSaveable { mutableStateOf(prefill?.saveCard ?: false) }
     var showCardErrors by rememberSaveable { mutableStateOf(false) }
     var showFieldErrors by rememberSaveable { mutableStateOf(false) }
@@ -141,6 +145,10 @@ internal fun CardFormScreen(
             cvv = ""
         }
         cvvOwnerUuid = selectedSavedCardUuid
+    }
+
+    LaunchedEffect(cardNumber, expiry, cardholderName) {
+        onCardEntryChange(CardEntry(cardNumber, expiry, cardholderName))
     }
 
     val validation = validateForm(
@@ -175,6 +183,7 @@ internal fun CardFormScreen(
                     allowedPaymentMethodsJson = remember(claims, sessionData) {
                         GooglePayRequests.buildAllowedPaymentMethods(claims, sessionData).toString()
                     },
+                    enabled = !isLoading,
                     onClick = {
                         showFieldErrors = true
                         if (!isLoading && fieldGroupErrors.isEmpty()) {
@@ -191,9 +200,10 @@ internal fun CardFormScreen(
                     savedCards = savedCards,
                     selectedCard = selectedSavedCard,
                     allowRemoval = sessionData?.allowsSavedCardRemoval == true,
-                    removalEnabled = !isLoading,
+                    enabled = !isLoading,
                     onCardSelected = { picked ->
                         cvv = cvvAfterCardSelection(selectedSavedCardUuid, picked?.uuid, cvv)
+                        showCardErrors = false
                         onSavedCardSelected(picked?.uuid)
                     },
                     onCardRemoved = onSavedCardRemoved
@@ -211,6 +221,7 @@ internal fun CardFormScreen(
                     canSaveCard = canSaveCard,
                     showErrors = showCardErrors,
                     validation = validation,
+                    locked = isLoading,
                     onCardNumberChange = { cardNumber = it },
                     onExpiryChange = { expiry = it },
                     onCvvChange = { cvv = it },
@@ -224,6 +235,7 @@ internal fun CardFormScreen(
                     cvv = cvv,
                     showErrors = showCardErrors,
                     isCvvValid = validation.isCvvValid,
+                    locked = isLoading,
                     onCvvChange = { cvv = it }
                 )
             }
@@ -234,6 +246,7 @@ internal fun CardFormScreen(
                     values = fieldValues,
                     errors = if (showFieldErrors) fieldGroupErrors else emptyMap(),
                     optedInGroups = optedInGroups,
+                    locked = isLoading,
                     onOptInChange = { group, optedIn ->
                         optedInList = ArrayList(
                             if (optedIn) optedInGroups + group else optedInGroups - group
@@ -292,6 +305,7 @@ private fun NewCardForm(
     saveCard: Boolean,
     canSaveCard: Boolean,
     showErrors: Boolean,
+    locked: Boolean,
     validation: FormValidation,
     onCardNumberChange: (String) -> Unit,
     onExpiryChange: (String) -> Unit,
@@ -302,6 +316,7 @@ private fun NewCardForm(
     CardNumberField(
         value = cardNumber,
         error = cardFieldError(showErrors, validation.isCardNumberValid, R.string.paycross_card_number_invalid),
+        locked = locked,
         onValueChange = onCardNumberChange
     )
 
@@ -309,6 +324,7 @@ private fun NewCardForm(
         ExpiryField(
             value = expiry,
             error = cardFieldError(showErrors, validation.isExpiryValid, R.string.paycross_expiry_invalid),
+            locked = locked,
             onValueChange = onExpiryChange,
             modifier = Modifier.weight(1f)
         )
@@ -316,6 +332,7 @@ private fun NewCardForm(
             value = cvv,
             cardType = cardType,
             error = cardFieldError(showErrors, validation.isCvvValid, R.string.paycross_cvv_invalid),
+            locked = locked,
             onValueChange = onCvvChange,
             modifier = Modifier.weight(1f)
         )
@@ -324,11 +341,12 @@ private fun NewCardForm(
     CardholderNameField(
         value = cardholderName,
         error = cardFieldError(showErrors, validation.isNameValid, R.string.paycross_cardholder_name_invalid),
+        locked = locked,
         onValueChange = onCardholderNameChange
     )
 
     if (canSaveCard) {
-        SaveCardCheckbox(checked = saveCard, onCheckedChange = onSaveCardChange)
+        SaveCardCheckbox(checked = saveCard, locked = locked, onCheckedChange = onSaveCardChange)
     }
 }
 
@@ -339,7 +357,7 @@ private fun cardFieldError(showErrors: Boolean, valid: Boolean, @StringRes messa
 internal fun showsCardFieldError(showErrors: Boolean, valid: Boolean): Boolean = showErrors && !valid
 
 @Composable
-private fun SaveCardCheckbox(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun SaveCardCheckbox(checked: Boolean, locked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -347,12 +365,13 @@ private fun SaveCardCheckbox(checked: Boolean, onCheckedChange: (Boolean) -> Uni
             .heightIn(min = MIN_TOUCH_TARGET)
             .toggleable(
                 value = checked,
+                enabled = !locked,
                 role = Role.Checkbox,
                 onValueChange = onCheckedChange
             )
             .testTag(TestTags.SAVE_CARD)
     ) {
-        Checkbox(checked = checked, onCheckedChange = null)
+        Checkbox(checked = checked, enabled = !locked, onCheckedChange = null)
         Text(pcStringResource(R.string.paycross_save_this_card))
     }
 }
@@ -364,6 +383,7 @@ private fun SavedCardCvvInput(
     cvv: String,
     showErrors: Boolean,
     isCvvValid: Boolean,
+    locked: Boolean,
     onCvvChange: (String) -> Unit
 ) {
     Text(
@@ -376,6 +396,7 @@ private fun SavedCardCvvInput(
         value = cvv,
         cardType = cvvCardType,
         error = cardFieldError(showErrors, isCvvValid, R.string.paycross_cvv_invalid),
+        locked = locked,
         onValueChange = onCvvChange,
         modifier = Modifier.widthIn(min = SAVED_CARD_CVV_MIN_WIDTH)
     )

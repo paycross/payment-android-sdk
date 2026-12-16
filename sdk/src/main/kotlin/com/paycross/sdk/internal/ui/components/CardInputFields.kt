@@ -38,6 +38,7 @@ internal fun CardNumberField(
     value: String,
     modifier: Modifier = Modifier,
     error: String? = null,
+    locked: Boolean = false,
     onValueChange: (String) -> Unit
 ) {
     val description = pcStringResource(R.string.paycross_card_number_field)
@@ -50,6 +51,7 @@ internal fun CardNumberField(
                 onValueChange(digitsOnly)
             }
         },
+        locked = locked,
         label = { Text(pcStringResource(R.string.paycross_card_number)) },
         isError = error != null,
         supportingText = error?.let { { CardErrorText(TestTags.CARD_NUMBER, it) } },
@@ -68,6 +70,7 @@ internal fun ExpiryField(
     value: String,
     modifier: Modifier = Modifier,
     error: String? = null,
+    locked: Boolean = false,
     onValueChange: (String) -> Unit
 ) {
     val description = pcStringResource(R.string.paycross_expiry_field)
@@ -79,6 +82,7 @@ internal fun ExpiryField(
                 onValueChange(digitsOnly)
             }
         },
+        locked = locked,
         label = { Text(pcStringResource(R.string.paycross_expiry_label)) },
         isError = error != null,
         supportingText = error?.let { { CardErrorText(TestTags.EXPIRY, it) } },
@@ -95,6 +99,7 @@ internal fun CvvField(
     cardType: CardType,
     modifier: Modifier = Modifier,
     error: String? = null,
+    locked: Boolean = false,
     onValueChange: (String) -> Unit
 ) {
     val description = pcStringResource(R.string.paycross_cvv_field)
@@ -106,6 +111,7 @@ internal fun CvvField(
                 onValueChange(digitsOnly)
             }
         },
+        locked = locked,
         label = { Text(pcStringResource(R.string.paycross_cvv)) },
         isError = error != null,
         supportingText = error?.let { { CardErrorText(TestTags.CVV, it) } },
@@ -121,6 +127,7 @@ internal fun CardholderNameField(
     value: String,
     modifier: Modifier = Modifier,
     error: String? = null,
+    locked: Boolean = false,
     onValueChange: (String) -> Unit
 ) {
     val description = pcStringResource(R.string.paycross_cardholder_name_field)
@@ -128,6 +135,7 @@ internal fun CardholderNameField(
         // The state is already uppercased on the way in, so it is not uppercased again on the way out.
         value = value,
         onValueChange = { onValueChange(it.uppercase()) },
+        locked = locked,
         label = { Text(pcStringResource(R.string.paycross_cardholder_name)) },
         isError = error != null,
         supportingText = error?.let { { CardErrorText(TestTags.CARDHOLDER_NAME, it) } },

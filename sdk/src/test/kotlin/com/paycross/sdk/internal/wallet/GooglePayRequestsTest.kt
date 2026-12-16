@@ -1,6 +1,7 @@
 package com.paycross.sdk.internal.wallet
 
 import com.google.gson.JsonObject
+import com.paycross.sdk.PayCrossEnvironment
 import com.paycross.sdk.internal.api.JwtClaims
 import com.paycross.sdk.internal.api.models.GooglePayConfig
 import com.paycross.sdk.internal.api.models.SessionData
@@ -96,6 +97,22 @@ class GooglePayRequestsTest {
     @Test
     fun `account funding false stays eligible`() {
         assertTrue(GooglePayRequests.isSessionEligible(sessionData(accountFunding = false)))
+    }
+
+    @Test
+    fun `production without a Google Pay merchant id is not configured`() {
+        assertFalse(GooglePayRequests.isMerchantConfigured(PayCrossEnvironment.PRODUCTION, null))
+        assertFalse(GooglePayRequests.isMerchantConfigured(PayCrossEnvironment.PRODUCTION, "  "))
+    }
+
+    @Test
+    fun `production with a Google Pay merchant id is configured`() {
+        assertTrue(GooglePayRequests.isMerchantConfigured(PayCrossEnvironment.PRODUCTION, "merchant-123"))
+    }
+
+    @Test
+    fun `staging is configured without a Google Pay merchant id`() {
+        assertTrue(GooglePayRequests.isMerchantConfigured(PayCrossEnvironment.STAGING, null))
     }
 
     @Test

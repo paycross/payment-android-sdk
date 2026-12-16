@@ -277,6 +277,26 @@ class FieldGroupLogicTest {
     }
 
     @Test
+    fun `read-only fields are never validated`() {
+        val groups = listOf(
+            FieldGroup(
+                key = "billing_address",
+                label = null,
+                fields = listOf(
+                    field("city", required = true, readonly = true),
+                    field("postcode", required = true)
+                )
+            )
+        )
+        val values = mapOf("billing_address" to emptyMap<String, String>())
+
+        assertEquals(
+            listOf("postcode"),
+            FieldGroupLogic.validate(groups, values, language = "en").map { it.fieldName }
+        )
+    }
+
+    @Test
     fun `initialValues picks prefilled fields only`() {
         val groups = listOf(
             FieldGroup(

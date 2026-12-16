@@ -2,6 +2,7 @@ package com.paycross.sdk.internal.wallet
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.paycross.sdk.PayCrossEnvironment
 import com.paycross.sdk.internal.api.JwtClaims
 import com.paycross.sdk.internal.api.models.SessionData
 import com.paycross.sdk.internal.util.Amounts
@@ -17,6 +18,9 @@ internal object GooglePayRequests {
     // The account_funding block is not a gate: wallet payments are accepted on account-funding transfers.
     fun isSessionEligible(sessionData: SessionData?): Boolean =
         sessionData?.wallets?.googlePay != false
+
+    fun isMerchantConfigured(environment: PayCrossEnvironment, googlePayMerchantId: String?): Boolean =
+        environment != PayCrossEnvironment.PRODUCTION || !googlePayMerchantId.isNullOrBlank()
 
     // IsReadyToPay carries no tokenization or billing parameters: it asks about the device, not the gateway.
     fun buildIsReadyToPayRequest(): JsonObject = JsonObject().apply {

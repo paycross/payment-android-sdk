@@ -13,6 +13,7 @@ import com.paycross.sdk.internal.api.JwtClaims
 import com.paycross.sdk.internal.api.JwtParser
 import com.paycross.sdk.internal.api.models.BrowserInfo
 import com.paycross.sdk.internal.api.models.CardData
+import com.paycross.sdk.internal.api.models.SavedCard
 import com.paycross.sdk.internal.api.models.SessionData
 import com.paycross.sdk.internal.api.models.SessionStatus
 import com.paycross.sdk.internal.api.models.StatusResponse
@@ -38,8 +39,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.io.IOException
+import java.util.Calendar
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+
+internal data class CardEntry(
+    val number: String,
+    val expiry: String,
+    val cardholderName: String
+)
 
 internal data class PaymentUiState(
     val isLoading: Boolean = true,
@@ -49,7 +57,9 @@ internal data class PaymentUiState(
     val threeDs: ThreeDsUi? = null,
     val result: PayCrossResult? = null,
     val googlePayAvailable: Boolean = false,
-    val selectedSavedCardUuid: String? = null
+    val selectedSavedCardUuid: String? = null,
+    val cardEntry: CardEntry? = null,
+    val sessionLoadFailed: Boolean = false
 )
 
 internal data class ThreeDsUi(
@@ -65,12 +75,14 @@ internal class PaymentViewModel(
     private val clock: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(PaymentUiState())
+    private val _uiState = MutableStateFlow(PaymentUiState(cardEntry = restoredCardEntry()))
     val uiState: StateFlow<PaymentUiState> = _uiState.asStateFlow()
 
     private var pollJob: Job? = null
     private var sessionExpiryJob: Job? = null
     private val handledThreeDsActions = mutableSetOf<String>()
+    private var unansweredSubmit: Pair<String, SubmitCardRequest>? = null
+    private var googlePayPending = false
 
     // Added on the UI thread and removed on a background dispatcher, so the set must be concurrent. add() returning false is the guard against a second confirm.
     private val removalsInFlight: MutableSet<String> =
@@ -109,17 +121,19 @@ internal class PaymentViewModel(
             val session = try {
                 repository.getSession(claims.sessionId, token)
             } catch (e: IOException) {
-                null
+                failSessionLoad()
+                return@launch
             } catch (e: HttpException) {
-                null
+                failSessionLoad()
+                return@launch
             }
 
             _uiState.update {
                 it.copy(
                     isLoading = false,
-                    sessionData = session?.data,
+                    sessionData = session.data?.withoutExpiredCards(),
                     claims = claims,
-                    selectedSavedCardUuid = preselectedSavedCardUuid(session?.data)
+                    selectedSavedCardUuid = preselectedSavedCardUuid(session.data)
                 )
             }
 
@@ -150,6 +164,15 @@ internal class PaymentViewModel(
         }
     }
 
+    fun retrySessionLoad() {
+        _uiState.update { it.copy(isLoading = true, sessionLoadFailed = false) }
+        initialize(sessionToken)
+    }
+
+    private fun failSessionLoad() {
+        _uiState.update { it.copy(isLoading = false, sessionLoadFailed = true) }
+    }
+
     private fun failInitialization(message: UiText) {
         _uiState.update {
             it.copy(
@@ -161,10 +184,39 @@ internal class PaymentViewModel(
     }
 
     private fun preselectedSavedCardUuid(data: SessionData?): String? =
-        if (data?.preselectsSavedCard == true) data.savedCards?.firstOrNull()?.uuid else null
+        if (data?.preselectsSavedCard == true) data.savedCards?.firstOrNull { !it.isExpired() }?.uuid else null
+
+    private fun SessionData.withoutExpiredCards(): SessionData =
+        copy(savedCards = savedCards?.filterNot { it.isExpired() })
+
+    private fun SavedCard.isExpired(): Boolean {
+        val month = expireMonth.toIntOrNull() ?: return false
+        val rawYear = expireYear.toIntOrNull() ?: return false
+        val year = if (rawYear < 100) rawYear + 2000 else rawYear
+        val now = Calendar.getInstance().apply { timeInMillis = clock() }
+        return year < now.get(Calendar.YEAR) ||
+            (year == now.get(Calendar.YEAR) && month < now.get(Calendar.MONTH) + 1)
+    }
 
     fun selectSavedCard(uuid: String?) {
+        if (_uiState.value.isLoading) return
         _uiState.update { it.copy(selectedSavedCardUuid = uuid) }
+    }
+
+    fun onCardEntryChange(entry: CardEntry) {
+        savedStateHandle[KEY_CARD_NUMBER] = entry.number
+        savedStateHandle[KEY_CARD_EXPIRY] = entry.expiry
+        savedStateHandle[KEY_CARD_NAME] = entry.cardholderName
+        _uiState.update { it.copy(cardEntry = entry) }
+    }
+
+    private fun restoredCardEntry(): CardEntry? {
+        val number = savedStateHandle.get<String>(KEY_CARD_NUMBER) ?: return null
+        return CardEntry(
+            number = number,
+            expiry = savedStateHandle.get<String>(KEY_CARD_EXPIRY).orEmpty(),
+            cardholderName = savedStateHandle.get<String>(KEY_CARD_NAME).orEmpty()
+        )
     }
 
     fun removeSavedCard(uuid: String) {
@@ -246,12 +298,20 @@ internal class PaymentViewModel(
     }
 
     // SavedStateHandle, so a process death while the Google Pay sheet is up (it runs in Google's UI) still submits the entered values.
-    fun onGooglePaySheetOpened(fieldValues: Map<String, Map<String, String>>) {
+    fun onGooglePaySheetOpened(fieldValues: Map<String, Map<String, String>>): Boolean {
+        if (googlePayPending) return false
+        googlePayPending = true
         savedStateHandle[KEY_GOOGLE_PAY_FIELDS] =
             HashMap(fieldValues.mapValues { HashMap(it.value) })
+        return true
+    }
+
+    fun onGooglePaySheetClosed() {
+        googlePayPending = false
     }
 
     fun onGooglePayFailed() {
+        googlePayPending = false
         _uiState.update { it.copy(isLoading = false, error = PAYMENT_FAILED) }
     }
 
@@ -288,13 +348,16 @@ internal class PaymentViewModel(
     }
 
     private suspend fun submitWithRetry(request: SubmitCardRequest) {
-        // A fresh idempotency key per submit; retry_after responses reuse the same key.
-        val idempotencyKey = IdempotencyKey.generate()
+        // WHY: retry_after responses reuse the key, and so does a Pay that got no response for an equal request; any other submit gets a new key.
+        val idempotencyKey = unansweredSubmit?.takeIf { it.second == request }?.first
+            ?: IdempotencyKey.generate()
+        unansweredSubmit = null
 
         repeat(MAX_SUBMIT_ATTEMPTS) {
             val response = try {
                 repository.submitCard(idempotencyKey, request)
             } catch (e: IOException) {
+                unansweredSubmit = idempotencyKey to request
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -344,8 +407,10 @@ internal class PaymentViewModel(
         if (pollJob?.isActive == true) return
         lastTransactionId = transactionId
 
+        _uiState.update { it.copy(isLoading = true) }
         pollJob = viewModelScope.launch(dispatcher) {
-            val deadline = clock() + POLL_DEADLINE_MS
+            val started = clock()
+            val deadline = started + POLL_DEADLINE_MS
 
             while (clock() < deadline) {
                 try {
@@ -355,7 +420,7 @@ internal class PaymentViewModel(
                 } catch (e: Exception) {
                 }
 
-                delay(POLL_INTERVAL_MS)
+                delay(pollIntervalMs(clock() - started))
             }
 
             // A deadline is not a failed payment: the authorization may still complete, so no failure is reported.
@@ -468,12 +533,7 @@ internal class PaymentViewModel(
     }
 
     fun onThreeDsLoadFailed() {
-        var wasChallenge = false
-        _uiState.update {
-            wasChallenge = it.threeDs?.isChallenge == true
-            it.copy(threeDs = null)
-        }
-        if (!wasChallenge) return
+        clearThreeDs()
         val id = transactionId ?: lastTransactionId ?: return
         viewModelScope.launch(dispatcher) {
             pollJob?.cancelAndJoin()
@@ -502,11 +562,19 @@ internal class PaymentViewModel(
         private const val KEY_TRANSACTION_ID = "transaction_id"
         private const val KEY_LAST_TRANSACTION_ID = "last_transaction_id"
         private const val KEY_GOOGLE_PAY_FIELDS = "google_pay_field_values"
+        private const val KEY_CARD_NUMBER = "card_number"
+        private const val KEY_CARD_EXPIRY = "card_expiry"
+        private const val KEY_CARD_NAME = "card_name"
 
         private const val MAX_SUBMIT_ATTEMPTS = 5
         private const val POLL_DEADLINE_MS = 8 * 60 * 1000L
 
         private const val POLL_INTERVAL_MS = 2000L
+        private const val FAST_POLL_INTERVAL_MS = 1000L
+        private const val FAST_POLL_WINDOW_MS = 15_000L
+
+        private fun pollIntervalMs(elapsedMs: Long): Long =
+            if (elapsedMs < FAST_POLL_WINDOW_MS) FAST_POLL_INTERVAL_MS else POLL_INTERVAL_MS
 
         private val REMOVE_CARD_ERROR = UiText.Resource(R.string.paycross_remove_card_failed)
         private val PAYMENT_FAILED = UiText.Resource(R.string.paycross_error_payment_failed)
