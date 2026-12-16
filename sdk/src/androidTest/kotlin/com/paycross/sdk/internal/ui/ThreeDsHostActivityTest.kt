@@ -115,6 +115,7 @@ class ThreeDsHostActivityTest {
         compose.onNodeWithTag(TestTags.CANCEL_DIALOG).assertExists()
         compose.onNodeWithTag(TestTags.CANCEL_CONFIRM).performClick()
         compose.waitUntil(WAIT_MS) { scenario.state == Lifecycle.State.DESTROYED }
+        scenario.result.resultData?.setExtrasClassLoader(PayCrossResult::class.java.classLoader)
         val result = PayCrossContract().parseResult(scenario.result.resultCode, scenario.result.resultData)
         assertEquals(PayCrossResult.Cancelled(transactionId = null), result)
     }
@@ -143,6 +144,7 @@ class ThreeDsHostActivityTest {
         compose.onNodeWithTag(TestTags.CANCEL_DIALOG).assertExists()
         compose.onNodeWithTag(TestTags.CANCEL_CONFIRM).performClick()
         compose.waitUntil(WAIT_MS) { scenario.state == Lifecycle.State.DESTROYED }
+        scenario.result.resultData?.setExtrasClassLoader(PayCrossResult::class.java.classLoader)
         val result = PayCrossContract().parseResult(scenario.result.resultCode, scenario.result.resultData)
         assertEquals(PayCrossResult.Cancelled(transactionId = "tx-1"), result)
     }
