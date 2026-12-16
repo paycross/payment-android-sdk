@@ -51,6 +51,7 @@ internal fun SavedCardSelector(
     modifier: Modifier = Modifier,
     allowRemoval: Boolean = false,
     removalEnabled: Boolean = true,
+    enabled: Boolean = true,
     onCardSelected: (SavedCard?) -> Unit,
     onCardRemoved: (String) -> Unit = {}
 ) {
@@ -61,13 +62,18 @@ internal fun SavedCardSelector(
             SavedCardRow(
                 card = card,
                 selected = card.uuid == selectedCard?.uuid,
+                enabled = enabled,
                 allowRemoval = allowRemoval,
-                removalEnabled = removalEnabled,
+                removalEnabled = removalEnabled && enabled,
                 onSelect = { onCardSelected(card) },
                 onRemoveClick = { pendingRemovalUuid = card.uuid }
             )
         }
-        NewCardRow(selected = selectedCard == null, onSelect = { onCardSelected(null) })
+        NewCardRow(
+            selected = selectedCard == null,
+            enabled = enabled,
+            onSelect = { onCardSelected(null) }
+        )
     }
 
     savedCards.find { it.uuid == pendingRemovalUuid }?.let { card ->
@@ -86,6 +92,7 @@ internal fun SavedCardSelector(
 private fun SavedCardRow(
     card: SavedCard,
     selected: Boolean,
+    enabled: Boolean,
     allowRemoval: Boolean,
     removalEnabled: Boolean,
     onSelect: () -> Unit,
@@ -95,7 +102,7 @@ private fun SavedCardRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = MIN_TOUCH_TARGET)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
             .testTag(TestTags.savedCard(card.uuid))
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -137,12 +144,12 @@ private fun SavedCardRow(
 }
 
 @Composable
-private fun NewCardRow(selected: Boolean, onSelect: () -> Unit) {
+private fun NewCardRow(selected: Boolean, enabled: Boolean, onSelect: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = MIN_TOUCH_TARGET)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
             .testTag(TestTags.USE_NEW_CARD)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically

@@ -71,6 +71,7 @@ internal class PaymentViewModel(
     private var pollJob: Job? = null
     private var sessionExpiryJob: Job? = null
     private val handledThreeDsActions = mutableSetOf<String>()
+    private var unansweredSubmit: Pair<String, SubmitCardRequest>? = null
 
     // Added on the UI thread and removed on a background dispatcher, so the set must be concurrent. add() returning false is the guard against a second confirm.
     private val removalsInFlight: MutableSet<String> =
@@ -164,6 +165,7 @@ internal class PaymentViewModel(
         if (data?.preselectsSavedCard == true) data.savedCards?.firstOrNull()?.uuid else null
 
     fun selectSavedCard(uuid: String?) {
+        if (_uiState.value.isLoading) return
         _uiState.update { it.copy(selectedSavedCardUuid = uuid) }
     }
 
@@ -288,13 +290,16 @@ internal class PaymentViewModel(
     }
 
     private suspend fun submitWithRetry(request: SubmitCardRequest) {
-        // A fresh idempotency key per submit; retry_after responses reuse the same key.
-        val idempotencyKey = IdempotencyKey.generate()
+        // WHY: retry_after responses reuse the key, and so does a Pay that got no response for an equal request; any other submit gets a new key.
+        val idempotencyKey = unansweredSubmit?.takeIf { it.second == request }?.first
+            ?: IdempotencyKey.generate()
+        unansweredSubmit = null
 
         repeat(MAX_SUBMIT_ATTEMPTS) {
             val response = try {
                 repository.submitCard(idempotencyKey, request)
             } catch (e: IOException) {
+                unansweredSubmit = idempotencyKey to request
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -344,8 +349,10 @@ internal class PaymentViewModel(
         if (pollJob?.isActive == true) return
         lastTransactionId = transactionId
 
+        _uiState.update { it.copy(isLoading = true) }
         pollJob = viewModelScope.launch(dispatcher) {
-            val deadline = clock() + POLL_DEADLINE_MS
+            val started = clock()
+            val deadline = started + POLL_DEADLINE_MS
 
             while (clock() < deadline) {
                 try {
@@ -355,7 +362,7 @@ internal class PaymentViewModel(
                 } catch (e: Exception) {
                 }
 
-                delay(POLL_INTERVAL_MS)
+                delay(pollIntervalMs(clock() - started))
             }
 
             // A deadline is not a failed payment: the authorization may still complete, so no failure is reported.
@@ -468,12 +475,7 @@ internal class PaymentViewModel(
     }
 
     fun onThreeDsLoadFailed() {
-        var wasChallenge = false
-        _uiState.update {
-            wasChallenge = it.threeDs?.isChallenge == true
-            it.copy(threeDs = null)
-        }
-        if (!wasChallenge) return
+        clearThreeDs()
         val id = transactionId ?: lastTransactionId ?: return
         viewModelScope.launch(dispatcher) {
             pollJob?.cancelAndJoin()
@@ -507,6 +509,11 @@ internal class PaymentViewModel(
         private const val POLL_DEADLINE_MS = 8 * 60 * 1000L
 
         private const val POLL_INTERVAL_MS = 2000L
+        private const val FAST_POLL_INTERVAL_MS = 1000L
+        private const val FAST_POLL_WINDOW_MS = 15_000L
+
+        private fun pollIntervalMs(elapsedMs: Long): Long =
+            if (elapsedMs < FAST_POLL_WINDOW_MS) FAST_POLL_INTERVAL_MS else POLL_INTERVAL_MS
 
         private val REMOVE_CARD_ERROR = UiText.Resource(R.string.paycross_remove_card_failed)
         private val PAYMENT_FAILED = UiText.Resource(R.string.paycross_error_payment_failed)

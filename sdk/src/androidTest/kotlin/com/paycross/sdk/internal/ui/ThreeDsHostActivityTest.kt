@@ -117,17 +117,14 @@ class ThreeDsHostActivityTest {
 
     @Test
     @OptIn(ExperimentalTestApi::class)
-    fun backAsksBeforeLeavingTheChallengeAndContinueKeepsIt() {
+    fun backDoesNothingDuringTheChallenge() {
         threeDsStatus = "threeds_challenge"
         launch()
         submit()
         compose.waitUntilExactlyOneExists(hasTestTag(TestTags.THREE_DS), WAIT_MS)
         pressSystemBack()
-        compose.waitUntilExactlyOneExists(hasTestTag(TestTags.CANCEL_DIALOG), WAIT_MS)
-        compose.onNodeWithTag(TestTags.CANCEL_DISMISS).performClick()
-        compose.waitUntil(WAIT_MS) {
-            compose.onAllNodesWithTag(TestTags.CANCEL_DIALOG).fetchSemanticsNodes().isEmpty()
-        }
+        compose.waitForIdle()
+        compose.onAllNodesWithTag(TestTags.CANCEL_DIALOG).assertCountEquals(0)
         compose.onNodeWithTag(TestTags.THREE_DS).assertExists()
         assertNotEquals(Lifecycle.State.DESTROYED, scenario.state)
     }

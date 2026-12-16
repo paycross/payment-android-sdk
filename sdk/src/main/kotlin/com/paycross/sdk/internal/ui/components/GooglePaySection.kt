@@ -38,6 +38,7 @@ internal fun googlePayButtonTheme(dark: Boolean): Int =
 internal fun GooglePaySection(
     allowedPaymentMethodsJson: String,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val currentOnClick by rememberUpdatedState(onClick)
@@ -79,6 +80,7 @@ internal fun GooglePaySection(
                 // Initialize, not only the listener: it rebuilds the view from the options, so a changed theme repaints.
                 update = { button ->
                     button.initialize(buttonOptions)
+                    button.isEnabled = enabled
                     button.setOnClickListener { currentOnClick() }
                 }
             )

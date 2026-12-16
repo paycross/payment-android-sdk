@@ -242,7 +242,7 @@ private fun PaymentScreen(
     val totalLabel = pcStringResource(R.string.paycross_total)
     val loading = pcStringResource(R.string.paycross_loading)
 
-    BackHandler {
+    BackHandler(enabled = !uiState.isLoading) {
         showCancelDialog = true
     }
 
@@ -356,7 +356,7 @@ private fun PaymentScreen(
         CancelConfirmationDialog(
             onConfirm = {
                 showCancelDialog = false
-                onCancel()
+                if (!uiState.isLoading) onCancel()
             },
             onDismiss = { showCancelDialog = false }
         )
