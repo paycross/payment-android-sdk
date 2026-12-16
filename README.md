@@ -8,14 +8,14 @@ drop-in sheet. Your app hands it a payment session token and gets a result back.
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("com.pay-cross:paycross-android:0.8.7")
+    implementation("com.pay-cross:paycross-android:0.9.0")
 }
 ```
 
 ```groovy
 // build.gradle
 dependencies {
-    implementation 'com.pay-cross:paycross-android:0.8.7'
+    implementation 'com.pay-cross:paycross-android:0.9.0'
 }
 ```
 
@@ -40,6 +40,44 @@ private val payment = registerForActivityResult(PayCrossContract()) { result ->
 }
 payment.launch(sessionToken)
 ```
+
+## Data safety
+
+The SDK sends payment data to the PayCross API over HTTPS: `https://checkout.pay-cross.com/api` in `PRODUCTION`, and `https://checkout.test-pay-cross.com/api` in `STAGING`. It keeps no card data on the device and does not log requests. Its only permission is `INTERNET`. It does not read an advertising ID, an Android ID, the location, contacts or the network state, and it has no analytics code. The SDK does not send the shopper's IP address; the server reads it. The bank's 3-D Secure page and Google Pay are served by their owners. A shopper can remove a saved card, which sends a delete request to the PayCross API.
+
+| Data | Sent as | When | Suggested Play Console type |
+|---|---|---|---|
+| Payment session | `session` | Every payment | Financial info, User payment info |
+| Payment method | `payment_method` | Every payment | Financial info, User payment info |
+| Card details | `card` | Card payments | Financial info, User payment info |
+| Card number | `pan` | Card payments | Financial info, User payment info |
+| Expiry date | `expire_month`, `expire_year` | Card payments | Financial info, User payment info |
+| Security code | `cvv` | Card payments | Financial info, User payment info |
+| Cardholder name | `cardholder_name` | When the merchant asks for it | Personal info |
+| Saved card | `saved_uuid`, `save` | Paying with a saved card, or saving a card | Financial info, User payment info |
+| Google Pay token | `wallet_token` | Google Pay payments | Financial info, User payment info |
+| Merchant fields | `field_groups` | When the merchant configures them: names, email, phone, address | Personal info |
+| Browser and device attributes | `browser_info`, `user_agent`, `screen_width`, `screen_height`, `color_depth`, `timezone_offset`, `language`, `accept_header`, `java_enabled`, `javascript_enabled`, `device_type`, `device_os`, `device_model` | Every payment | Not an identifier; closest type App info and performance |
+| SDK identity | `User-Agent: PayCross-Android/<version>` | Every API call | Not an identifier; closest type App info and performance |
+
+For the device and browser attributes, the purpose is Fraud prevention, security, and compliance. These are suggested answers; check them against your own app.
+
+## Accessibility
+
+The payment sheet is designed to meet WCAG 2.1 level AA. That is a design goal and automated checks, not a certification; test your own screens with TalkBack.
+
+- Each control's spoken name contains its visible text.
+- The four card fields say `Required`, and a field error is read as a sentence.
+- The amount and the merchant's group titles are headings.
+- Reading order follows the layout.
+- Saved cards are one radio group, and the selected card has a mark as well as its colour.
+- A payment error is announced once; processing is announced, the session spinner is named `Loading payment...`, and the 3-D Secure step is titled and announced as `Card verification`.
+- Nothing is clipped at 2x system text size.
+- Touch targets are at least 48 dp.
+- Default colours keep text at 4.5:1 and borders and marks at 3:1, in light and dark themes; `DefaultPaletteContrastTest` holds them there.
+- Merchant colours are the merchant's; the SDK reports low contrast in them and does not change them.
+
+Not covered: the bank's 3-D Secure page, and Google's button and sheet.
 
 ## Documentation
 

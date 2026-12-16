@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Releases before 0.3.2 predate this file; they are recorded as `v*` git tags.
 
+## [0.9.0] - 2026-12-15
+
+### Added
+
+- **Every API call names this SDK and its version.** Requests carry `User-Agent: PayCross-Android/0.9.0`, so PayCross can tell the SDK from other HTTP clients.
+- **Wrapper SDKs can register themselves.** `PayCross.registerWrapper(name, version)` is for SDKs that wrap this one, such as the PayCross Flutter plugin. It is marked `@PayCrossWrapperApi`, an opt-in at error level, and merchant apps must not call it. `sdk/api/sdk.api` gains `PayCrossKt` and `PayCrossWrapperApi`.
+- **The card submission says what kind of device it comes from.** `browser_info` gains `device_type` (`phone` or `tablet`; a tablet has a smallest width of 600 dp), `device_os` (for example `Android 14`) and `device_model` (for example `Google Pixel 8`). Each is at most 64 characters and is left out when unknown. Control characters in a value become spaces. No device identifier is sent, and the IP address is still read by the server.
+- **The payment sheet works better with TalkBack.** The four card fields say `Required`, the merchant's group titles are headings, the Google Pay area is named `Google Pay`, the 3-D Secure step is titled `Card verification` and announced, the session spinner is named `Loading payment...`, the hidden fingerprint page is hidden from accessibility services, and saved-card rows are at least 48 dp high. The new strings are in English and French. No default colour changed: the default colours already meet 4.5:1 for text and 3:1 for borders and marks, and a test now holds them there.
+- **The build fails on a native library nobody verified.** The AAR and its runtime dependencies are scanned for `.so` files. Only `libandroidx.graphics.path.so` from `androidx.graphics:graphics-path` is listed in `sdk/native-libs-allowlist.txt`, for four ABIs, each 16 KB page aligned.
+
+### Changed — source-compatible, but UI tests that name elements will break
+
+- **The expiry field's spoken name is `Expiry date MM/YY input`** (French `Saisie de la date d'expiration MM/AA`), where it was `Expiry date input`. A UI test that finds the field by that name must change.
+
 ## [0.8.7] - 2026-12-15
 
 ### Fixed
@@ -552,7 +566,9 @@ Each entry here names what stops compiling and what to do about it.
   `VisualTransformation` over the raw digits. Pasted and prefilled numbers were
   never affected.
 
-[Unreleased]: https://github.com/paycross/payment-android-sdk/compare/v0.8.5...HEAD
+[Unreleased]: https://github.com/paycross/payment-android-sdk/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/paycross/payment-android-sdk/compare/v0.8.7...v0.9.0
+[0.8.7]: https://github.com/paycross/payment-android-sdk/compare/v0.8.5...v0.8.7
 [0.8.5]: https://github.com/paycross/payment-android-sdk/compare/v0.8.4...v0.8.5
 [0.8.4]: https://github.com/paycross/payment-android-sdk/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/paycross/payment-android-sdk/compare/v0.8.2...v0.8.3

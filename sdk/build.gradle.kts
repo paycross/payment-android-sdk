@@ -25,6 +25,7 @@ android {
         minSdk = 24
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
+        buildConfigField("String", "SDK_VERSION", "\"${project.version}\"")
     }
 
     buildTypes {
@@ -44,6 +45,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     publishing {
@@ -52,6 +54,10 @@ android {
             // Central requires a javadoc jar to exist; its content is not checked.
             withJavadocJar()
         }
+    }
+
+    testOptions {
+        targetSdk = 36
     }
 }
 
@@ -67,9 +73,19 @@ apiValidation {
         listOf(
             "com.paycross.sdk.internal.ui.ComposableSingletons\$PaymentActivityKt",
             "com.paycross.sdk.internal.ui.components.ComposableSingletons\$CardInputFieldsKt",
-            "com.paycross.sdk.internal.ui.components.ComposableSingletons\$SavedCardSelectorKt"
+            "com.paycross.sdk.internal.ui.components.ComposableSingletons\$SavedCardSelectorKt",
+            "com.paycross.sdk.BuildConfig"
         )
     )
+}
+
+tasks.withType<Test>().configureEach {
+    systemProperty("paycross.version", project.version.toString())
+    inputs.files(
+        rootProject.file("README.md"),
+        rootProject.file("CHANGELOG.md"),
+        rootProject.file("gradle.properties")
+    ).withPropertyName("releaseRecords")
 }
 
 // Published as the API reference by reference.yml on each v* tag.
@@ -176,10 +192,22 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     testImplementation("io.mockk:mockk:1.14.11")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
     androidTestImplementation(platform("androidx.compose:compose-bom:2026.06.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+tasks.register("printRuntimeArtifacts") {
+    description = "Prints the AAR and JAR files of the release runtime classpath, one path per line."
+    doLast {
+        configurations.getByName("releaseRuntimeClasspath").files
+            .filter { it.isFile && (it.extension == "aar" || it.extension == "jar") }
+            .map { it.absolutePath }
+            .sorted()
+            .forEach { println(it) }
+    }
 }

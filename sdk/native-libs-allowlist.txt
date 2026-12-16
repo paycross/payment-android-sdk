@@ -1,0 +1,11 @@
+# Native libraries the AAR or its runtime dependencies are allowed to ship.
+# One entry per line: <artifact file name>:<entry path inside the archive>.
+# Each entry needs a "# 16 KB verified by <who> on <YYYY-MM-DD>" line directly above it;
+# one such line covers the entries that follow it, up to the next blank or comment line.
+# A new version of a dependency has a new file name, so it is verified again.
+
+# 16 KB verified by ELF header read (LOAD segments of all four ABIs have p_align 0x4000) on 2026-12-15
+graphics-path-1.0.1.aar:jni/arm64-v8a/libandroidx.graphics.path.so
+graphics-path-1.0.1.aar:jni/armeabi-v7a/libandroidx.graphics.path.so
+graphics-path-1.0.1.aar:jni/x86/libandroidx.graphics.path.so
+graphics-path-1.0.1.aar:jni/x86_64/libandroidx.graphics.path.so

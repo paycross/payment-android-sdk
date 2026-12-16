@@ -16,20 +16,19 @@ internal object ApiClient {
     private var api: PayCrossApi? = null
 
     fun get(): PayCrossApi = api ?: synchronized(this) {
-        api ?: createApi().also { api = it }
+        api ?: createApi(PayCross.requireConfig().environment.baseUrl + "/").also { api = it }
     }
 
-    private fun createApi(): PayCrossApi {
-        val config = PayCross.requireConfig()
-
+    internal fun createApi(baseUrl: String): PayCrossApi {
         val client = OkHttpClient.Builder()
             .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .writeTimeout(WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .addInterceptor(ClientIdentityInterceptor())
             .build()
 
         val retrofit = Retrofit.Builder()
-            .baseUrl(config.environment.baseUrl + "/")
+            .baseUrl(baseUrl)
             .client(client)
             .addConverterFactory(GsonConverterFactory.create())
             .build()

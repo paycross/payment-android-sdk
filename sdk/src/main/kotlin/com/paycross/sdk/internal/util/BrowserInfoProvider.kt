@@ -1,6 +1,7 @@
 package com.paycross.sdk.internal.util
 
 import android.content.Context
+import android.os.Build
 import android.webkit.WebSettings
 import com.paycross.sdk.internal.api.models.BrowserInfo
 import java.util.Locale
@@ -27,7 +28,10 @@ internal object BrowserInfoProvider {
             language = BrowserLanguage.clamp(Locale.getDefault().toLanguageTag()),
             acceptHeader = DEFAULT_ACCEPT_HEADER,
             javaEnabled = false,
-            javascriptEnabled = true
+            javascriptEnabled = true,
+            deviceType = DeviceInfo.type(context.resources.configuration.smallestScreenWidthDp),
+            deviceOs = DeviceInfo.os(Build.VERSION.RELEASE),
+            deviceModel = DeviceInfo.model(Build.MANUFACTURER, Build.MODEL)
         )
     }
 }

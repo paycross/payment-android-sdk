@@ -3,6 +3,7 @@ package com.paycross.sdk.internal.ui.components
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -93,6 +94,7 @@ private fun SavedCardRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = MIN_TOUCH_TARGET)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
             .testTag(TestTags.savedCard(card.uuid))
             .padding(vertical = 4.dp),
@@ -139,6 +141,7 @@ private fun NewCardRow(selected: Boolean, onSelect: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = MIN_TOUCH_TARGET)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
             .testTag(TestTags.USE_NEW_CARD)
             .padding(vertical = 4.dp),

@@ -1,15 +1,26 @@
 package com.paycross.sdk
 
+import com.paycross.sdk.internal.api.ClientIdentity
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
+@OptIn(PayCrossWrapperApi::class)
 class PayCrossTest {
     @Before
     fun setup() {
         PayCross.reset()
+        ClientIdentity.reset()
+    }
+
+    @After
+    fun tearDown() {
+        ClientIdentity.reset()
     }
 
     @Test
@@ -98,5 +109,46 @@ class PayCrossTest {
             testCardPrefill = TestCardPrefill(pan = "4111111111153220")
         )
         assertEquals(null, PayCross.requireConfig().effectiveTestPrefill())
+    }
+
+    @Test
+    fun `registerWrapper registers through the public function and ignores bad input`() {
+        val expected = "PayCross-Flutter/0.9.0 PayCross-Android/" + BuildConfig.SDK_VERSION
+        PayCross.registerWrapper("Flutter", "0.9.0")
+        assertEquals(expected, ClientIdentity.userAgent())
+        PayCross.registerWrapper("bad name!", "1")
+        assertEquals(expected, ClientIdentity.userAgent())
+    }
+
+    @Test
+    fun `the wrapper marker is an error-level opt-in`() {
+        val marker = classText("PayCrossWrapperApi")
+        assertTrue(marker.contains("Lkotlin/RequiresOptIn;"))
+        assertTrue(marker.contains("Lkotlin/RequiresOptIn\$Level;"))
+        assertTrue(marker.contains("ERROR"))
+        assertFalse(marker.contains("WARNING"))
+    }
+
+    @Test
+    fun `registerWrapper carries the marker`() {
+        assertTrue(classText("PayCrossKt").contains("Lcom/paycross/sdk/PayCrossWrapperApi;"))
+    }
+
+    @Test
+    fun `init and an environment change keep a registered wrapper`() {
+        val expected = "PayCross-Flutter/0.9.0 PayCross-Android/" + BuildConfig.SDK_VERSION
+        PayCross.reset()
+        PayCross.registerWrapper("Flutter", "0.9.0")
+        PayCross.init(environment = PayCrossEnvironment.STAGING)
+        assertEquals(expected, ClientIdentity.userAgent())
+        PayCross.init(environment = PayCrossEnvironment.PRODUCTION)
+        assertEquals(expected, ClientIdentity.userAgent())
+    }
+
+    private fun classText(simpleName: String): String {
+        val stream = Class.forName("com.paycross.sdk.$simpleName")
+            .getResourceAsStream("$simpleName.class")
+        return requireNotNull(stream) { "missing $simpleName.class" }
+            .use { String(it.readBytes(), Charsets.ISO_8859_1) }
     }
 }

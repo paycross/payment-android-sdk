@@ -234,6 +234,9 @@ Saved card submissions use the same nested `field_groups` object when configured
 | `accept_header` | string | Yes | HTTP Accept header |
 | `java_enabled` | bool | Yes | Java enabled (usually false) |
 | `javascript_enabled` | bool | Yes | JavaScript enabled (usually true) |
+| `device_type` | string | No | `phone` or `tablet` (the Android SDK sends `tablet` from a smallest screen width of 600 dp). Omitted when unknown. |
+| `device_os` | string | No | Operating system and release, for example `Android 14`. At most 64 characters, no control characters. Omitted when unknown. |
+| `device_model` | string | No | Manufacturer and model, for example `Google Pixel 8`. At most 64 characters, no control characters. Omitted when unknown. No device identifier is sent. |
 
 #### Field Groups Object (Dynamic)
 

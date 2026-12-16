@@ -85,6 +85,10 @@ public final class com/paycross/sdk/PayCrossEnvironment : java/lang/Enum {
 	public static fun values ()[Lcom/paycross/sdk/PayCrossEnvironment;
 }
 
+public final class com/paycross/sdk/PayCrossKt {
+	public static final synthetic fun registerWrapper (Lcom/paycross/sdk/PayCross;Ljava/lang/String;Ljava/lang/String;)V
+}
+
 public final class com/paycross/sdk/PayCrossPrimaryButton {
 	public static final field $stable I
 	public fun <init> ()V
@@ -219,6 +223,9 @@ public final class com/paycross/sdk/PayCrossTypography {
 	public final fun getSizeScaleFactor ()Ljava/lang/Float;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface annotation class com/paycross/sdk/PayCrossWrapperApi : java/lang/annotation/Annotation {
 }
 
 public final class com/paycross/sdk/PendingReason : java/lang/Enum {

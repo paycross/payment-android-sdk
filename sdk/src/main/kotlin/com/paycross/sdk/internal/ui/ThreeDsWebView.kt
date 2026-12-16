@@ -3,6 +3,7 @@ package com.paycross.sdk.internal.ui
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.http.SslError
+import android.view.View
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -17,7 +18,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
+import com.paycross.sdk.R
 import com.paycross.sdk.internal.api.models.ThreeDsAction
 import java.net.URI
 import java.net.URLEncoder
@@ -38,9 +42,12 @@ internal fun ThreeDsWebView(
     action: ThreeDsAction,
     modifier: Modifier = Modifier,
     onComplete: () -> Unit,
-    onError: (String) -> Unit
+    onError: (String) -> Unit,
+    hidden: Boolean = false
 ) {
     val context = LocalContext.current
+    val title = pcStringResource(R.string.paycross_threeds_title)
+    val hostModifier = if (hidden) modifier else modifier.semantics { paneTitle = title }
 
     key(action) {
         val webView = remember {
@@ -64,8 +71,17 @@ internal fun ThreeDsWebView(
         }
 
         // The modifier sits on a wrapping Box, not the AndroidView, so the WebView measures to the Box's constraints.
-        Box(modifier = modifier, propagateMinConstraints = true) {
-            AndroidView(factory = { webView })
+        Box(modifier = hostModifier, propagateMinConstraints = true) {
+            AndroidView(
+                factory = { webView },
+                update = { view ->
+                    view.importantForAccessibility = if (hidden) {
+                        View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    } else {
+                        View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                    }
+                }
+            )
         }
     }
 }
