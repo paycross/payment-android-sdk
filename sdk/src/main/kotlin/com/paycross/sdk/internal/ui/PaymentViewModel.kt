@@ -80,6 +80,7 @@ internal class PaymentViewModel(
 
     private var pollJob: Job? = null
     private var sessionExpiryJob: Job? = null
+    private var cancelJob: Job? = null
     private val handledThreeDsActions = mutableSetOf<String>()
     private var unansweredSubmit: Pair<String, SubmitCardRequest>? = null
     private var googlePayPending = false
@@ -553,10 +554,10 @@ internal class PaymentViewModel(
             delay(expiresAtEpochSeconds * 1000 - clock())
 
             while (isPaymentInFlight()) delay(POLL_INTERVAL_MS)
-            if (_uiState.value.result != null) return@launch
 
             _uiState.update {
-                it.copy(
+                if (it.result != null) it
+                else it.copy(
                     isLoading = false,
                     threeDs = null,
                     result = PayCrossResult.Failure(transactionId, Recovery.RESTART)
@@ -598,6 +599,7 @@ internal class PaymentViewModel(
     }
 
     fun cancelPayment() {
+        if (cancelJob?.isActive == true) return
         val id = lastTransactionId
         val inChallenge = _uiState.value.threeDs?.isChallenge == true
         if (!inChallenge || id == null) {
@@ -606,7 +608,7 @@ internal class PaymentViewModel(
         }
 
         _uiState.update { it.copy(isLoading = true, threeDs = null) }
-        viewModelScope.launch(dispatcher) {
+        cancelJob = viewModelScope.launch(dispatcher) {
             pollJob?.cancelAndJoin()
             val outcome = try {
                 resultOfCancel(repository.getStatus(id), id)

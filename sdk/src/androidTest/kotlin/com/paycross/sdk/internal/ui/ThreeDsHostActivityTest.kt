@@ -167,6 +167,25 @@ class ThreeDsHostActivityTest {
         assertEquals(PayCrossResult.Failure(transactionId = null, recovery = Recovery.CONTACT_SUPPORT), result)
         assertNotEquals(Lifecycle.State.DESTROYED, scenario.state)
         compose.waitUntilAtLeastOneExists(hasTestTag(TestTags.PAY_BUTTON), WAIT_MS)
+        Thread.sleep(2_000)
+        assertNotEquals(Lifecycle.State.DESTROYED, scenario.state)
+        compose.onNodeWithTag(TestTags.PAY_BUTTON).assertExists()
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun aSecondSheetAfterTheFirstClosedOpensTheForm() {
+        val first = ActivityScenario.launchActivityForResult<PaymentActivity>(
+            PaymentActivity.newIntent(InstrumentationRegistry.getInstrumentation().targetContext, token)
+        )
+        compose.waitUntilExactlyOneExists(hasTestTag(TestTags.PAY_BUTTON), WAIT_MS)
+        first.close()
+        val second = ActivityScenario.launchActivityForResult<PaymentActivity>(
+            PaymentActivity.newIntent(InstrumentationRegistry.getInstrumentation().targetContext, token)
+        )
+        compose.waitUntilExactlyOneExists(hasTestTag(TestTags.PAY_BUTTON), WAIT_MS)
+        assertNotEquals(Lifecycle.State.DESTROYED, second.state)
+        second.close()
     }
 
     @Test

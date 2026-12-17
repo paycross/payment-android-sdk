@@ -38,7 +38,7 @@ class CardFormSavedStateTest {
     }
 
     @Test
-    fun cardNumberAndNameAreNotRestoredFromSavedState() {
+    fun cardNumberExpiryAndNameAreNotRestoredFromSavedState() {
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
             CardFormScreen(
@@ -48,12 +48,17 @@ class CardFormSavedStateTest {
             )
         }
         compose.onNodeWithTag(TestTags.CARD_NUMBER).performTextInput("4111111111111111")
+        compose.onNodeWithTag(TestTags.EXPIRY).performTextInput("1230")
         compose.onNodeWithTag(TestTags.CARDHOLDER_NAME).performTextInput("JOHN DOE")
 
         restoration.emulateSavedInstanceStateRestore()
 
-        assertEquals("", editableText(TestTags.CARD_NUMBER))
-        assertEquals("", editableText(TestTags.CARDHOLDER_NAME))
+        val restored = listOf(TestTags.CARD_NUMBER, TestTags.EXPIRY, TestTags.CARDHOLDER_NAME)
+            .associateWith { editableText(it) }
+        assertEquals(
+            mapOf(TestTags.CARD_NUMBER to "", TestTags.EXPIRY to "", TestTags.CARDHOLDER_NAME to ""),
+            restored
+        )
     }
 
     private fun editableText(tag: String): String? =
