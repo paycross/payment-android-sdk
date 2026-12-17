@@ -1359,7 +1359,7 @@ class PaymentViewModelTest {
         assertTrue(vm.uiState.value.threeDs?.isChallenge == true)
         assertEquals(entry, vm.uiState.value.cardEntry)
         assertEquals(
-            mapOf("transaction_id" to "tx-42", "last_transaction_id" to "tx-42"),
+            mapOf("last_transaction_id" to "tx-42"),
             savedState.keys().associateWith { savedState.get<Any?>(it) }
         )
 
