@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import androidx.compose.ui.test.waitUntilExactlyOneExists
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -24,6 +25,7 @@ import com.paycross.sdk.PayCross
 import com.paycross.sdk.PayCrossContract
 import com.paycross.sdk.PayCrossEnvironment
 import com.paycross.sdk.PayCrossResult
+import com.paycross.sdk.Recovery
 import com.paycross.sdk.TestCardPrefill
 import com.paycross.sdk.internal.api.PayCrossApi
 import com.paycross.sdk.internal.api.models.SaveCardConfig
@@ -38,6 +40,7 @@ import com.paycross.sdk.internal.repository.PaymentRepository
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
@@ -147,6 +150,23 @@ class ThreeDsHostActivityTest {
         scenario.result.resultData?.setExtrasClassLoader(PayCrossResult::class.java.classLoader)
         val result = PayCrossContract().parseResult(scenario.result.resultCode, scenario.result.resultData)
         assertEquals(PayCrossResult.Cancelled(transactionId = "tx-1"), result)
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun aSecondSheetForAnOpenSessionFailsAtOnce() {
+        launchForResult()
+        compose.waitUntilExactlyOneExists(hasTestTag(TestTags.PAY_BUTTON), WAIT_MS)
+        val second = ActivityScenario.launchActivityForResult<PaymentActivity>(
+            PaymentActivity.newIntent(InstrumentationRegistry.getInstrumentation().targetContext, token)
+        )
+        compose.waitUntil(WAIT_MS) { second.state == Lifecycle.State.DESTROYED }
+        second.result.resultData?.setExtrasClassLoader(PayCrossResult::class.java.classLoader)
+        val result = PayCrossContract().parseResult(second.result.resultCode, second.result.resultData)
+        second.close()
+        assertEquals(PayCrossResult.Failure(transactionId = null, recovery = Recovery.CONTACT_SUPPORT), result)
+        assertNotEquals(Lifecycle.State.DESTROYED, scenario.state)
+        compose.waitUntilAtLeastOneExists(hasTestTag(TestTags.PAY_BUTTON), WAIT_MS)
     }
 
     @Test

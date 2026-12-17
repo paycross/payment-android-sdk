@@ -65,6 +65,7 @@ import com.google.android.gms.wallet.contract.TaskResultContracts
 import com.paycross.sdk.PayCross
 import com.paycross.sdk.PayCrossResult
 import com.paycross.sdk.R
+import com.paycross.sdk.Recovery
 import com.paycross.sdk.ThemeMode
 import com.paycross.sdk.internal.repository.PaymentRepository
 import com.paycross.sdk.internal.ui.theme.AppearanceResolver
@@ -81,6 +82,17 @@ internal object PaymentRepositoryOverride {
     var create: (() -> PaymentRepository)? = null
 }
 
+internal object OpenSheets {
+    private val tokens = mutableSetOf<String>()
+
+    // WHY: a refusal is not a close: the first ActivityResult wins, so the open sheet carries on.
+    fun open(token: String): Boolean = tokens.add(token)
+
+    fun forget(token: String) {
+        tokens.remove(token)
+    }
+}
+
 internal class PaymentActivity : ComponentActivity() {
     // The default factory cannot reach the SavedStateHandle-only constructor, because default arguments generate no overloads.
     private val viewModel: PaymentViewModel by viewModels {
@@ -93,6 +105,7 @@ internal class PaymentActivity : ComponentActivity() {
     }
 
     private val loggedContrastWarnings = mutableSetOf<String>()
+    private var sessionToken: String? = null
 
     // The window theme reads resources before onCreate, so a pinned mode is applied here.
     override fun attachBaseContext(newBase: Context) {
@@ -128,6 +141,12 @@ internal class PaymentActivity : ComponentActivity() {
             return
         }
 
+        if (!OpenSheets.open(sessionToken)) {
+            finishWithResult(PayCrossResult.Failure(transactionId = null, recovery = Recovery.CONTACT_SUPPORT))
+            return
+        }
+        this.sessionToken = sessionToken
+
         viewModel.initialize(sessionToken)
 
         setContent {
@@ -158,11 +177,6 @@ internal class PaymentActivity : ComponentActivity() {
                     ) {
                         PaymentScreen(
                             viewModel = viewModel,
-                            onCancel = {
-                                finishWithResult(
-                                    PayCrossResult.Cancelled(viewModel.lastTransactionId)
-                                )
-                            },
                             onResult = { finishWithResult(it) }
                         )
                     }
@@ -207,6 +221,11 @@ internal class PaymentActivity : ComponentActivity() {
             .forEach { Log.w(TAG, it) }
     }
 
+    override fun onDestroy() {
+        sessionToken?.let { OpenSheets.forget(it) }
+        super.onDestroy()
+    }
+
     private fun finishWithResult(result: PayCrossResult) {
         val intent = Intent().apply {
             putExtra(EXTRA_RESULT, result)
@@ -232,7 +251,6 @@ internal class PaymentActivity : ComponentActivity() {
 @Composable
 private fun PaymentScreen(
     viewModel: PaymentViewModel,
-    onCancel: () -> Unit,
     onResult: (PayCrossResult) -> Unit
 ) {
     val context = LocalContext.current
@@ -374,7 +392,7 @@ private fun PaymentScreen(
         CancelConfirmationDialog(
             onConfirm = {
                 showCancelDialog = false
-                if (allowsBack) onCancel()
+                if (allowsBack) viewModel.cancelPayment()
             },
             onDismiss = { showCancelDialog = false }
         )

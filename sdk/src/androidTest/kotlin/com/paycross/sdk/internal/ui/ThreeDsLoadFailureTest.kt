@@ -48,6 +48,13 @@ class ThreeDsLoadFailureTest {
     }
 
     @Test
+    fun rendererCrashReportsOnErrorAndKeepsTheAppAlive() {
+        compose.setChallenge("chrome://crash")
+
+        compose.waitUntil(30_000) { errors.isNotEmpty() }
+    }
+
+    @Test
     fun failedSubResourceDoesNotReportOnError() {
         server.enqueue(
             MockResponse()

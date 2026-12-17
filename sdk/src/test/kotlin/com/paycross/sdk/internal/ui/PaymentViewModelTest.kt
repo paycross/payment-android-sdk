@@ -1336,7 +1336,7 @@ class PaymentViewModelTest {
         }
 
     @Test
-    fun `card number expiry and name survive the 3DS challenge and a process restore`() = runTest(dispatcher.scheduler) {
+    fun `the card entry survives the 3DS challenge but no card data or token reaches saved state`() = runTest(dispatcher.scheduler) {
         coEvery { repository.getSession("session-123", token) } returns
             sessionResponse(status = "open", latestTransactionId = "tx-42")
         coEvery { repository.getStatus("tx-42") } returns
@@ -1357,6 +1357,8 @@ class PaymentViewModelTest {
         dispatcher.scheduler.runCurrent()
         assertTrue(vm.uiState.value.threeDs?.isChallenge == true)
         assertEquals(entry, vm.uiState.value.cardEntry)
+        val leaked = savedState.keys().map { savedState.get<Any?>(it) }
+        assertTrue(leaked.none { it == "4111111111111111" || it == "12/30" || it == "JOHN DOE" || it == token })
 
         val restored = PaymentViewModel(
             savedStateHandle = savedState,
@@ -1365,7 +1367,7 @@ class PaymentViewModelTest {
             browserInfoProvider = { browserInfo() },
             clock = virtualClock()
         )
-        assertEquals(entry, restored.uiState.value.cardEntry)
+        assertNull(restored.uiState.value.cardEntry)
     }
 
     @Test
@@ -1402,6 +1404,149 @@ class PaymentViewModelTest {
 
         vm.onGooglePaySheetClosed()
         assertTrue(vm.onGooglePaySheetOpened(mapOf("billing_address" to mapOf("country" to "US"))))
+    }
+
+    @Test
+    fun `a gateway timeout keeps the key and any other server error drops it`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        coEvery { repository.getStatus("tx-70") } returns
+            StatusResponse("tx-70", "success", 9999, "EUR", null, null)
+
+        listOf(502 to true, 504 to true, 500 to false).forEach { (code, keepsKey) ->
+            val keys = mutableListOf<String>()
+            coEvery { repository.submitCard(capture(keys), any()) } throws httpException(code) andThen
+                SubmitCardResponse(true, "tx-70", null, null, null)
+
+            val vm = viewModel()
+            vm.initialize(token)
+            advanceUntilIdle()
+            vm.submitCard(context, newCard(), emptyMap())
+            advanceUntilIdle()
+            if (keepsKey) assertEquals(resource(R.string.paycross_error_network), vm.uiState.value.error)
+
+            vm.submitCard(context, newCard(), emptyMap())
+            advanceUntilIdle()
+
+            assertEquals(2, keys.size)
+            if (keepsKey) assertEquals(keys[0], keys[1]) else assertNotEquals(keys[0], keys[1])
+        }
+    }
+
+    @Test
+    fun `the unanswered key survives process death until the server answers`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        coEvery { repository.getStatus("tx-70") } returns
+            StatusResponse("tx-70", "success", 9999, "EUR", null, null)
+        val afterRestart = SubmitCardResponse(true, "tx-70", null, null, null)
+
+        listOf(true, false).forEach { noAnswer ->
+            val keys = mutableListOf<String>()
+            if (noAnswer) {
+                coEvery { repository.submitCard(capture(keys), any()) } throws IOException("down") andThen afterRestart
+            } else {
+                coEvery { repository.submitCard(capture(keys), any()) } returns
+                    SubmitCardResponse(false, null, null, "Declined", null) andThen afterRestart
+            }
+            val savedState = SavedStateHandle()
+
+            val vm1 = PaymentViewModel(
+                savedStateHandle = savedState,
+                repository = repository,
+                dispatcher = dispatcher,
+                browserInfoProvider = { browserInfo() },
+                clock = virtualClock()
+            )
+            vm1.initialize(token)
+            advanceUntilIdle()
+            vm1.submitCard(context, newCard(), emptyMap())
+            advanceUntilIdle()
+
+            val vm2 = PaymentViewModel(
+                savedStateHandle = savedState,
+                repository = repository,
+                dispatcher = dispatcher,
+                browserInfoProvider = { browserInfo() },
+                clock = virtualClock()
+            )
+            vm2.initialize(token)
+            advanceUntilIdle()
+            vm2.submitCard(context, newCard().copy(cvv = "456"), emptyMap())
+            advanceUntilIdle()
+
+            assertEquals(2, keys.size)
+            if (noAnswer) assertEquals(keys[0], keys[1]) else assertNotEquals(keys[0], keys[1])
+        }
+    }
+
+    @Test
+    fun `success with no transaction id reads the session instead of failing`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getStatus("tx-71") } returns
+            StatusResponse("tx-71", "success", 9999, "EUR", null, null)
+
+        listOf<SessionResponse?>(
+            sessionResponse(status = "open", latestTransactionId = "tx-71"),
+            sessionResponse(status = "open", latestTransactionId = null),
+            null
+        ).forEachIndexed { index, reread ->
+            coEvery { repository.getSession(any(), any()) } returns
+                sessionResponse(status = "open", latestTransactionId = null)
+            coEvery { repository.submitCard(any(), any()) } returns
+                SubmitCardResponse(true, null, null, null, null)
+
+            val vm = viewModel()
+            vm.initialize(token)
+            advanceUntilIdle()
+            if (reread == null) {
+                coEvery { repository.getSession("session-123", token) } throws IOException("offline")
+            } else {
+                coEvery { repository.getSession("session-123", token) } returns reread
+            }
+            vm.submitCard(context, newCard(), emptyMap())
+            advanceUntilIdle()
+
+            assertNull(vm.uiState.value.error)
+            if (index == 0) {
+                assertEquals("tx-71", (vm.uiState.value.result as PayCrossResult.Success).transactionId)
+            } else {
+                assertEquals(PayCrossResult.Pending(null, PendingReason.SERVER_VERIFY), vm.uiState.value.result)
+            }
+        }
+    }
+
+    @Test
+    fun `a cancel during the challenge reports the status the server holds`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession("session-123", token) } returns
+            sessionResponse(status = "open", latestTransactionId = "tx-42")
+        val challenge = StatusResponse("tx-42", "threeds_challenge", null, null, challengeAction(), null)
+
+        listOf<Pair<StatusResponse?, PayCrossResult>>(
+            StatusResponse("tx-42", "success", 9999, "EUR", null, null) to
+                PayCrossResult.Success("tx-42", "success", 9999, "EUR"),
+            StatusResponse("tx-42", "failed", null, null, null, "retry") to
+                PayCrossResult.Failure("tx-42", Recovery.RETRY, "retry"),
+            StatusResponse("tx-42", "failed", null, null, null, "verify_before_retry") to
+                PayCrossResult.Pending("tx-42", PendingReason.SERVER_VERIFY),
+            challenge to PayCrossResult.Cancelled("tx-42"),
+            null to PayCrossResult.Cancelled("tx-42")
+        ).forEach { (answer, expected) ->
+            var cancelled = false
+            coEvery { repository.getStatus("tx-42") } answers {
+                if (!cancelled) challenge else answer ?: throw IOException("offline")
+            }
+
+            val vm = viewModel()
+            vm.initialize(token)
+            advanceTimeBy(FIRST_POLL_MS)
+            dispatcher.scheduler.runCurrent()
+            assertTrue(vm.uiState.value.threeDs?.isChallenge == true)
+
+            cancelled = true
+            vm.cancelPayment()
+            advanceUntilIdle()
+            assertEquals(expected, vm.uiState.value.result)
+        }
     }
 
     private fun sessionResponse(status: String, latestTransactionId: String?) =
