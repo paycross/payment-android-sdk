@@ -106,13 +106,13 @@ internal fun CardFormScreen(
     val fieldGroups = sessionData?.fieldGroups ?: emptyList()
 
     val prefill = PayCross.requireConfig().effectiveTestPrefill()
-    var cardNumber by rememberSaveable { mutableStateOf(cardEntry?.number ?: prefill?.pan.orEmpty()) }
-    var expiry by rememberSaveable {
+    var cardNumber by remember { mutableStateOf(cardEntry?.number ?: prefill?.pan.orEmpty()) }
+    var expiry by remember {
         mutableStateOf(cardEntry?.expiry ?: prefill?.let { it.expireMonth + it.expireYear.takeLast(2) }.orEmpty())
     }
     // Not rememberSaveable: saved state outlives the process, and PCI DSS 3.3.1 forbids keeping the CVV after authorization.
     var cvv by remember { mutableStateOf(prefill?.cvv.orEmpty()) }
-    var cardholderName by rememberSaveable {
+    var cardholderName by remember {
         mutableStateOf(cardEntry?.cardholderName ?: prefill?.cardholderName.orEmpty())
     }
     var saveCard by rememberSaveable { mutableStateOf(prefill?.saveCard ?: false) }

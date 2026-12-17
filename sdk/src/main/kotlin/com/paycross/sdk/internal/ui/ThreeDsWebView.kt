@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.http.SslError
 import android.view.View
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -143,6 +144,11 @@ internal fun createWebViewClient(
             error: WebResourceError
         ) {
             if (request.isForMainFrame) onError(error.description.toString())
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            onError("render process gone")
+            return true
         }
     }
 }

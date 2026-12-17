@@ -75,11 +75,12 @@ internal class PaymentViewModel(
     private val clock: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(PaymentUiState(cardEntry = restoredCardEntry()))
+    private val _uiState = MutableStateFlow(PaymentUiState())
     val uiState: StateFlow<PaymentUiState> = _uiState.asStateFlow()
 
     private var pollJob: Job? = null
     private var sessionExpiryJob: Job? = null
+    private var cancelJob: Job? = null
     private val handledThreeDsActions = mutableSetOf<String>()
     private var unansweredSubmit: Pair<String, SubmitCardRequest>? = null
     private var googlePayPending = false
@@ -88,9 +89,7 @@ internal class PaymentViewModel(
     private val removalsInFlight: MutableSet<String> =
         Collections.newSetFromMap(ConcurrentHashMap())
 
-    private var sessionToken: String
-        get() = savedStateHandle[KEY_SESSION_TOKEN] ?: ""
-        set(value) { savedStateHandle[KEY_SESSION_TOKEN] = value }
+    private var sessionToken: String = ""
 
     private var transactionId: String?
         get() = savedStateHandle[KEY_TRANSACTION_ID]
@@ -204,19 +203,7 @@ internal class PaymentViewModel(
     }
 
     fun onCardEntryChange(entry: CardEntry) {
-        savedStateHandle[KEY_CARD_NUMBER] = entry.number
-        savedStateHandle[KEY_CARD_EXPIRY] = entry.expiry
-        savedStateHandle[KEY_CARD_NAME] = entry.cardholderName
         _uiState.update { it.copy(cardEntry = entry) }
-    }
-
-    private fun restoredCardEntry(): CardEntry? {
-        val number = savedStateHandle.get<String>(KEY_CARD_NUMBER) ?: return null
-        return CardEntry(
-            number = number,
-            expiry = savedStateHandle.get<String>(KEY_CARD_EXPIRY).orEmpty(),
-            cardholderName = savedStateHandle.get<String>(KEY_CARD_NAME).orEmpty()
-        )
     }
 
     fun removeSavedCard(uuid: String) {
@@ -348,10 +335,15 @@ internal class PaymentViewModel(
     }
 
     private suspend fun submitWithRetry(request: SubmitCardRequest) {
-        // WHY: retry_after responses reuse the key, and so does a Pay that got no response for an equal request; any other submit gets a new key.
-        val idempotencyKey = unansweredSubmit?.takeIf { it.second == request }?.first
-            ?: IdempotencyKey.generate()
+        // WHY: retry_after responses reuse the key, and so does a Pay that got no response; after process death the saved key is reused for any request, because the server answers a key it has seen with its first answer.
+        val pending = unansweredSubmit
+        val idempotencyKey = when {
+            pending != null && pending.second == request -> pending.first
+            pending == null -> savedStateHandle.get<String>(KEY_UNANSWERED_KEY) ?: IdempotencyKey.generate()
+            else -> IdempotencyKey.generate()
+        }
         unansweredSubmit = null
+        savedStateHandle[KEY_UNANSWERED_KEY] = idempotencyKey
 
         repeat(MAX_SUBMIT_ATTEMPTS) {
             val response = try {
@@ -366,13 +358,25 @@ internal class PaymentViewModel(
                 }
                 return
             } catch (e: HttpException) {
-                _uiState.update {
-                    it.copy(isLoading = false, error = SUBMISSION_FAILED)
+                if (e.code() == 502 || e.code() == 504) {
+                    unansweredSubmit = idempotencyKey to request
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            error = UiText.Resource(R.string.paycross_error_network)
+                        )
+                    }
+                } else {
+                    forgetUnansweredKey()
+                    _uiState.update {
+                        it.copy(isLoading = false, error = SUBMISSION_FAILED)
+                    }
                 }
                 return
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                forgetUnansweredKey()
                 _uiState.update {
                     it.copy(isLoading = false, error = SUBMISSION_FAILED)
                 }
@@ -380,13 +384,20 @@ internal class PaymentViewModel(
             }
 
             when {
-                response.success == true && response.transactionId != null -> {
-                    transactionId = response.transactionId
-                    pollStatus(response.transactionId)
+                response.success == true -> {
+                    forgetUnansweredKey()
+                    val id = response.transactionId
+                    if (id != null) {
+                        transactionId = id
+                        pollStatus(id)
+                    } else {
+                        resolveSuccessWithoutId()
+                    }
                     return
                 }
                 response.retryAfter != null -> delay(response.retryAfter * 1000L)
                 else -> {
+                    forgetUnansweredKey()
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -398,9 +409,36 @@ internal class PaymentViewModel(
             }
         }
 
+        forgetUnansweredKey()
         _uiState.update {
             it.copy(isLoading = false, error = SUBMISSION_FAILED)
         }
+    }
+
+    private suspend fun resolveSuccessWithoutId() {
+        val latest = try {
+            _uiState.value.claims?.let { repository.getSession(it.sessionId, sessionToken).latestTransactionId }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+
+        if (latest != null) {
+            transactionId = latest
+            pollStatus(latest)
+        } else {
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    result = PayCrossResult.Pending(transactionId = null, reason = PendingReason.SERVER_VERIFY)
+                )
+            }
+        }
+    }
+
+    private fun forgetUnansweredKey() {
+        savedStateHandle.remove<String>(KEY_UNANSWERED_KEY)
     }
 
     private fun pollStatus(transactionId: String) {
@@ -434,21 +472,24 @@ internal class PaymentViewModel(
         }
     }
 
-    private fun handleStatus(status: StatusResponse): Boolean {
+    private fun successFrom(status: StatusResponse): PayCrossResult.Success {
         val claims = _uiState.value.claims
+        return PayCrossResult.Success(
+            transactionId = status.transactionId,
+            status = status.status,
+            amount = status.amount ?: claims?.amount ?: 0L,
+            currency = status.currency ?: claims?.currency ?: "",
+            savedCardToken = status.savedToken
+        )
+    }
 
+    private fun handleStatus(status: StatusResponse): Boolean {
         when (status.status) {
             STATUS_SUCCESS, STATUS_AUTHORIZED -> _uiState.update {
                 it.copy(
                     isLoading = false,
                     threeDs = null,
-                    result = PayCrossResult.Success(
-                        transactionId = status.transactionId,
-                        status = status.status,
-                        amount = status.amount ?: claims?.amount ?: 0L,
-                        currency = status.currency ?: claims?.currency ?: "",
-                        savedCardToken = status.savedToken
-                    )
+                    result = successFrom(status)
                 )
             }
             STATUS_FAILED -> {
@@ -513,10 +554,10 @@ internal class PaymentViewModel(
             delay(expiresAtEpochSeconds * 1000 - clock())
 
             while (isPaymentInFlight()) delay(POLL_INTERVAL_MS)
-            if (_uiState.value.result != null) return@launch
 
             _uiState.update {
-                it.copy(
+                if (it.result != null) it
+                else it.copy(
                     isLoading = false,
                     threeDs = null,
                     result = PayCrossResult.Failure(transactionId, Recovery.RESTART)
@@ -557,14 +598,50 @@ internal class PaymentViewModel(
         }
     }
 
+    fun cancelPayment() {
+        if (cancelJob?.isActive == true) return
+        val id = lastTransactionId
+        val inChallenge = _uiState.value.threeDs?.isChallenge == true
+        if (!inChallenge || id == null) {
+            _uiState.update { if (it.result != null) it else it.copy(result = PayCrossResult.Cancelled(id)) }
+            return
+        }
+
+        _uiState.update { it.copy(isLoading = true, threeDs = null) }
+        cancelJob = viewModelScope.launch(dispatcher) {
+            pollJob?.cancelAndJoin()
+            val outcome = try {
+                resultOfCancel(repository.getStatus(id), id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                PayCrossResult.Cancelled(id)
+            }
+            _uiState.update {
+                if (it.result != null) it
+                else it.copy(isLoading = false, threeDs = null, result = outcome)
+            }
+        }
+    }
+
+    private fun resultOfCancel(status: StatusResponse, id: String): PayCrossResult = when (status.status) {
+        STATUS_SUCCESS, STATUS_AUTHORIZED -> successFrom(status)
+        STATUS_FAILED -> {
+            val recovery = Recovery.fromString(status.recovery)
+            if (recovery == Recovery.VERIFY_BEFORE_RETRY) {
+                PayCrossResult.Pending(transactionId = id, reason = PendingReason.SERVER_VERIFY)
+            } else {
+                PayCrossResult.Failure(transactionId = id, recovery = recovery, recoveryRaw = status.recovery)
+            }
+        }
+        else -> PayCrossResult.Cancelled(id)
+    }
+
     companion object {
-        private const val KEY_SESSION_TOKEN = "session_token"
         private const val KEY_TRANSACTION_ID = "transaction_id"
         private const val KEY_LAST_TRANSACTION_ID = "last_transaction_id"
         private const val KEY_GOOGLE_PAY_FIELDS = "google_pay_field_values"
-        private const val KEY_CARD_NUMBER = "card_number"
-        private const val KEY_CARD_EXPIRY = "card_expiry"
-        private const val KEY_CARD_NAME = "card_name"
+        private const val KEY_UNANSWERED_KEY = "unanswered_idempotency_key"
 
         private const val MAX_SUBMIT_ATTEMPTS = 5
         private const val POLL_DEADLINE_MS = 8 * 60 * 1000L
