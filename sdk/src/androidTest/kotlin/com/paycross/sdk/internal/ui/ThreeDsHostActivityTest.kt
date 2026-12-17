@@ -3,6 +3,7 @@ package com.paycross.sdk.internal.ui
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import androidx.activity.result.ActivityResultLauncher
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -48,6 +49,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import retrofit2.Response
 import java.util.Calendar
+import java.util.concurrent.CopyOnWriteArrayList
 
 private const val BLANK_PAGE = "data:text/html,%3Chtml%3E%3C%2Fhtml%3E"
 private const val WAIT_MS = 20_000L
@@ -157,19 +159,25 @@ class ThreeDsHostActivityTest {
     fun aSecondSheetForAnOpenSessionFailsAtOnce() {
         launchForResult()
         compose.waitUntilExactlyOneExists(hasTestTag(TestTags.PAY_BUTTON), WAIT_MS)
-        val second = ActivityScenario.launchActivityForResult<PaymentActivity>(
-            PaymentActivity.newIntent(InstrumentationRegistry.getInstrumentation().targetContext, token)
+        val secondResults = CopyOnWriteArrayList<PayCrossResult>()
+        lateinit var secondLauncher: ActivityResultLauncher<String>
+        scenario.onActivity {
+            secondLauncher = it.activityResultRegistry.register("second", PayCrossContract()) { r ->
+                secondResults.add(r)
+            }
+            secondLauncher.launch(token)
+        }
+        compose.waitUntil(WAIT_MS) { secondResults.isNotEmpty() }
+        assertEquals(
+            PayCrossResult.Failure(transactionId = null, recovery = Recovery.CONTACT_SUPPORT),
+            secondResults.single()
         )
-        compose.waitUntil(WAIT_MS) { second.state == Lifecycle.State.DESTROYED }
-        second.result.resultData?.setExtrasClassLoader(PayCrossResult::class.java.classLoader)
-        val result = PayCrossContract().parseResult(second.result.resultCode, second.result.resultData)
-        second.close()
-        assertEquals(PayCrossResult.Failure(transactionId = null, recovery = Recovery.CONTACT_SUPPORT), result)
         assertNotEquals(Lifecycle.State.DESTROYED, scenario.state)
         compose.waitUntilAtLeastOneExists(hasTestTag(TestTags.PAY_BUTTON), WAIT_MS)
         Thread.sleep(2_000)
         assertNotEquals(Lifecycle.State.DESTROYED, scenario.state)
         compose.onNodeWithTag(TestTags.PAY_BUTTON).assertExists()
+        secondLauncher.unregister()
     }
 
     @Test
