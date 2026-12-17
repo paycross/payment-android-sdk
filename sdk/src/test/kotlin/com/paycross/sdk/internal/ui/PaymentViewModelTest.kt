@@ -1544,7 +1544,8 @@ class PaymentViewModelTest {
 
             cancelled = true
             vm.cancelPayment()
-            advanceUntilIdle()
+            // WHY: advanceUntilIdle jumps the shared clock to the token's exp, so the next pass sees the token as expired
+            dispatcher.scheduler.runCurrent()
             assertEquals(expected, vm.uiState.value.result)
         }
     }
