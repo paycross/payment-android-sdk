@@ -9,6 +9,10 @@ Releases before 0.3.2 predate this file; they are recorded as `v*` git tags.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-23
+
+**Upgrading:** some cases that used to return `Cancelled` or `Failure` now return `Pending`. On `Pending`, ask your server whether the customer paid.
+
 ### Added
 
 - `PayCross.addFailedAttemptListener` reports each failed payment attempt while the sheet stays open.
@@ -16,16 +20,24 @@ Releases before 0.3.2 predate this file; they are recorded as `v*` git tags.
 ### Changed
 
 - Closing the sheet after a Pay that got no answer returns `Pending` instead of `Cancelled`.
-- A session token that expires after a Pay that got no answer returns `Pending` instead of `Failure`.
+- A session token that expires after a Pay that got no answer, or while a payment is not finished, returns `Pending` instead of `Failure`.
+- Cancelling 3-D Secure now checks the payment first: a finished one returns `Success` or `Failure` instead of `Cancelled`.
 - Cancelling 3-D Secure returns `Pending` instead of `Cancelled` when the status cannot be read or the payment is still processing.
 - A session token that is already expired when the sheet opens returns `Pending` instead of `Failure`.
 - A final decline returns `Pending` instead of `Failure` while an earlier, different Pay is still unanswered.
 - Cancelling 3-D Secure while the bank is still waiting returns `Pending` instead of `Cancelled` while an earlier Pay is unanswered.
 - A sheet reopened for a session with a waiting 3-D Secure challenge shows the form instead of that challenge.
+- A sheet reopened in the same app run checks the earlier payment, and returns `Pending` if its status cannot be read.
+- Opening a second sheet for a session whose sheet is still open returns `Failure` with recovery `CONTACT_SUPPORT`; the first sheet carries on.
+- A Pay accepted without a transaction id returns `Pending` if the session does not name one.
+- Card number, expiry and cardholder name are no longer kept in saved instance state, so these fields are empty after Android kills the app.
+- A Pay that was unanswered when Android killed the app is sent again with the same Idempotency-Key, so the server answers with its first answer.
 
 ### Fixed
 
 - Links from the 3-D Secure challenge to a bank app open that app and do not end the step.
+- After a Pay answered with HTTP 502, 504 or "still processing", the next identical Pay reuses the Idempotency-Key.
+- A crash of the WebView renderer during 3-D Secure no longer crashes the app.
 
 ## [0.9.2] - 2026-12-16
 
@@ -609,7 +621,8 @@ Each entry here names what stops compiling and what to do about it.
   `VisualTransformation` over the raw digits. Pasted and prefilled numbers were
   never affected.
 
-[Unreleased]: https://github.com/paycross/payment-android-sdk/compare/v0.9.2...HEAD
+[Unreleased]: https://github.com/paycross/payment-android-sdk/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/paycross/payment-android-sdk/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/paycross/payment-android-sdk/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/paycross/payment-android-sdk/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/paycross/payment-android-sdk/compare/v0.8.7...v0.9.0
