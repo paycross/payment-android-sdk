@@ -39,6 +39,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
 import java.util.Calendar
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -67,7 +70,7 @@ internal data class ThreeDsUi(
     val isChallenge: Boolean
 )
 
-internal data class PaymentDoubt(val lostPay: Boolean, val transactionId: String?)
+internal data class PaymentDoubt(val unansweredKeys: Set<String>, val transactionId: String?)
 
 internal class PaymentLedger {
     private val doubts = ConcurrentHashMap<String, PaymentDoubt>()
@@ -75,7 +78,7 @@ internal class PaymentLedger {
     operator fun get(sessionId: String): PaymentDoubt? = doubts[sessionId]
 
     fun record(sessionId: String, doubt: PaymentDoubt) {
-        if (doubt.lostPay || doubt.transactionId != null) doubts[sessionId] = doubt
+        if (doubt.unansweredKeys.isNotEmpty() || doubt.transactionId != null) doubts[sessionId] = doubt
         else doubts.remove(sessionId)
     }
 
@@ -116,12 +119,16 @@ internal class PaymentViewModel(
             recordDoubt()
         }
 
-    private var lostPay: Boolean
-        get() = savedStateHandle[KEY_LOST_PAY] ?: false
+    private var unansweredPays: Set<String>
+        get() = savedStateHandle.get<ArrayList<String>>(KEY_UNANSWERED_PAYS)?.toSet().orEmpty()
         set(value) {
-            savedStateHandle[KEY_LOST_PAY] = value
+            if (value.isEmpty()) savedStateHandle.remove<ArrayList<String>>(KEY_UNANSWERED_PAYS)
+            else savedStateHandle[KEY_UNANSWERED_PAYS] = ArrayList(value)
             recordDoubt()
         }
+
+    private val lostPay: Boolean
+        get() = unansweredPays.isNotEmpty()
 
     private val mayHavePaid: Boolean
         get() = lostPay || transactionId != null
@@ -129,13 +136,13 @@ internal class PaymentViewModel(
     private var ledgerSessionId: String? = null
 
     private fun recordDoubt() {
-        ledgerSessionId?.let { ledger.record(it, PaymentDoubt(lostPay, transactionId)) }
+        ledgerSessionId?.let { ledger.record(it, PaymentDoubt(unansweredPays, transactionId)) }
     }
 
     private fun restoreDoubt(sessionId: String) {
         val known = ledger[sessionId]
         ledgerSessionId = sessionId
-        if (known?.lostPay == true) lostPay = true
+        if (known != null) unansweredPays = unansweredPays + known.unansweredKeys
         if (transactionId == null) known?.transactionId?.let { transactionId = it }
         recordDoubt()
     }
@@ -188,7 +195,12 @@ internal class PaymentViewModel(
                 )
             }
 
-            val resumeTransactionId = transactionId ?: session?.latestTransactionId
+            val resumeTransactionId = when (session?.status) {
+                // WHY: a finished session names its own transaction; a remembered one may be an older, declined attempt.
+                SessionStatus.COMPLETED, SessionStatus.EXPIRED -> session?.latestTransactionId ?: transactionId
+                else -> transactionId ?: session?.latestTransactionId
+            }
+            if (session?.status == SessionStatus.COMPLETED) unansweredPays = emptySet()
 
             when (session?.status) {
                 SessionStatus.EXPIRED -> _uiState.update {
@@ -396,13 +408,14 @@ internal class PaymentViewModel(
         }
         unansweredSubmit = null
         savedStateHandle[KEY_UNANSWERED_KEY] = idempotencyKey
-        val lostBefore = lostPay
-        lostPay = true
+        val wasUnanswered = idempotencyKey in unansweredPays
+        unansweredPays = unansweredPays + idempotencyKey
 
-        repeat(MAX_SUBMIT_ATTEMPTS) {
+        repeat(MAX_SUBMIT_ATTEMPTS) { attempt ->
             val response = try {
                 repository.submitCard(idempotencyKey, request)
             } catch (e: IOException) {
+                if (!wasUnanswered && attempt == 0 && e.provesNotSent()) unansweredPays -= idempotencyKey
                 unansweredSubmit = idempotencyKey to request
                 _uiState.update {
                     it.copy(
@@ -412,7 +425,8 @@ internal class PaymentViewModel(
                 }
                 return
             } catch (e: HttpException) {
-                if (e.code() < 500) lostPay = lostBefore
+                // WHY: 409 means the server is already processing this key.
+                if (e.code() < 500 && e.code() != HTTP_CONFLICT) unansweredPays -= idempotencyKey
                 if (e.code() == 502 || e.code() == 504) {
                     unansweredSubmit = idempotencyKey to request
                     _uiState.update {
@@ -444,16 +458,16 @@ internal class PaymentViewModel(
                     val id = response.transactionId
                     if (id != null) {
                         transactionId = id
-                        lostPay = false
+                        unansweredPays -= idempotencyKey
                         pollStatus(id)
                     } else {
-                        resolveSuccessWithoutId()
+                        resolveSuccessWithoutId(idempotencyKey)
                     }
                     return
                 }
                 response.retryAfter != null -> delay(response.retryAfter * 1000L)
                 else -> {
-                    lostPay = lostBefore
+                    unansweredPays -= idempotencyKey
                     forgetUnansweredKey()
                     _uiState.update {
                         it.copy(
@@ -472,7 +486,12 @@ internal class PaymentViewModel(
         }
     }
 
-    private suspend fun resolveSuccessWithoutId() {
+    // WHY: OkHttp resends on its own; an earlier try that may have left the phone rides along as suppressed.
+    private fun Throwable.provesNotSent(): Boolean =
+        (this is UnknownHostException || this is ConnectException || this is NoRouteToHostException) &&
+            suppressedExceptions.all { it.provesNotSent() }
+
+    private suspend fun resolveSuccessWithoutId(idempotencyKey: String) {
         val latest = try {
             _uiState.value.claims?.let { repository.getSession(it.sessionId, sessionToken).latestTransactionId }
         } catch (e: CancellationException) {
@@ -483,7 +502,7 @@ internal class PaymentViewModel(
 
         if (latest != null) {
             transactionId = latest
-            lostPay = false
+            unansweredPays -= idempotencyKey
             pollStatus(latest)
         } else {
             _uiState.update {
@@ -544,12 +563,15 @@ internal class PaymentViewModel(
 
     private fun handleStatus(status: StatusResponse): Boolean {
         when (status.status) {
-            STATUS_SUCCESS, STATUS_AUTHORIZED -> _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    threeDs = null,
-                    result = successFrom(status)
-                )
+            STATUS_SUCCESS, STATUS_AUTHORIZED -> {
+                unansweredPays = emptySet()
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        threeDs = null,
+                        result = successFrom(status)
+                    )
+                }
             }
             STATUS_FAILED -> {
                 val recovery = Recovery.fromString(status.recovery)
@@ -580,11 +602,7 @@ internal class PaymentViewModel(
                         it.copy(
                             isLoading = false,
                             threeDs = null,
-                            result = PayCrossResult.Failure(
-                                transactionId = status.transactionId,
-                                recovery = recovery,
-                                recoveryRaw = status.recovery
-                            )
+                            result = declineResult(status.transactionId, recovery, status.recovery)
                         )
                     }
                 }
@@ -608,6 +626,11 @@ internal class PaymentViewModel(
         }
         return true
     }
+
+    // WHY: no id with Pending, because the declined one would check as failed while the unanswered Pay may be paid.
+    private fun declineResult(id: String, recovery: Recovery, recoveryRaw: String?): PayCrossResult =
+        if (lostPay) PayCrossResult.Pending(null, PendingReason.SERVER_VERIFY)
+        else PayCrossResult.Failure(id, recovery, recoveryRaw)
 
     private fun watchSessionExpiry(expiresAtEpochSeconds: Long) {
         sessionExpiryJob = viewModelScope.launch(dispatcher) {
@@ -694,14 +717,17 @@ internal class PaymentViewModel(
     }
 
     private fun resultOfCancel(status: StatusResponse, id: String): PayCrossResult = when (status.status) {
-        STATUS_SUCCESS, STATUS_AUTHORIZED -> successFrom(status)
+        STATUS_SUCCESS, STATUS_AUTHORIZED -> {
+            unansweredPays = emptySet()
+            successFrom(status)
+        }
         STATUS_FAILED -> {
             val recovery = Recovery.fromString(status.recovery)
             if (recovery == Recovery.VERIFY_BEFORE_RETRY) {
                 PayCrossResult.Pending(transactionId = id, reason = PendingReason.SERVER_VERIFY)
             } else {
                 transactionId = null
-                PayCrossResult.Failure(transactionId = id, recovery = recovery, recoveryRaw = status.recovery)
+                declineResult(id, recovery, status.recovery)
             }
         }
         else -> if (status.status.startsWith(STATUS_THREEDS_PREFIX)) {
@@ -714,11 +740,12 @@ internal class PaymentViewModel(
     companion object {
         private const val KEY_TRANSACTION_ID = "transaction_id"
         private const val KEY_LAST_TRANSACTION_ID = "last_transaction_id"
-        private const val KEY_LOST_PAY = "lost_pay"
+        private const val KEY_UNANSWERED_PAYS = "unanswered_pays"
         private const val KEY_GOOGLE_PAY_FIELDS = "google_pay_field_values"
         private const val KEY_UNANSWERED_KEY = "unanswered_idempotency_key"
 
         private const val MAX_SUBMIT_ATTEMPTS = 5
+        private const val HTTP_CONFLICT = 409
         private const val POLL_DEADLINE_MS = 8 * 60 * 1000L
 
         private const val POLL_INTERVAL_MS = 2000L

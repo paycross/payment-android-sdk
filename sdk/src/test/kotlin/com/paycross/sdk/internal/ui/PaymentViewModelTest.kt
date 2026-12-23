@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import com.paycross.sdk.PayCrossResult
 import com.paycross.sdk.PendingReason
 import com.paycross.sdk.R
@@ -28,6 +29,7 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -49,6 +51,10 @@ import org.junit.Test
 import retrofit2.HttpException
 import retrofit2.Response
 import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -1661,8 +1667,15 @@ class PaymentViewModelTest {
             { throw httpException(502) } to pending,
             { throw RuntimeException("unreadable") } to pending,
             { SubmitCardResponse(null, null, null, "processing", 1) } to pending,
+            { throw httpException(409) } to pending,
+            { throw SocketTimeoutException("slow") } to pending,
+            { throw ConnectException("retry refused").apply { addSuppressed(IOException("reset")) } } to pending,
+            { throw httpException(404) } to cancelled,
             { throw httpException(422) } to cancelled,
-            { SubmitCardResponse(false, null, null, "refused", null) } to cancelled
+            { SubmitCardResponse(false, null, null, "refused", null) } to cancelled,
+            { throw UnknownHostException("offline") } to cancelled,
+            { throw ConnectException("refused") } to cancelled,
+            { throw NoRouteToHostException("no route") } to cancelled
         ).forEach { (answer, expected) ->
             coEvery { repository.submitCard(any(), any()) } answers { answer() }
 
@@ -1697,7 +1710,7 @@ class PaymentViewModelTest {
     }
 
     @Test
-    fun `an accepted Pay declined clears an earlier unanswered one`() = runTest(dispatcher.scheduler) {
+    fun `the same request resent and declined clears the unanswered Pay`() = runTest(dispatcher.scheduler) {
         coEvery { repository.getSession(any(), any()) } returns
             sessionResponse(status = "open", latestTransactionId = null)
         coEvery { repository.submitCard(any(), any()) } throws IOException("down") andThen
@@ -1715,6 +1728,150 @@ class PaymentViewModelTest {
         vm.cancelPayment()
 
         assertEquals(PayCrossResult.Cancelled("tx-5"), vm.uiState.value.result)
+    }
+
+    @Test
+    fun `an accepted Pay under another key leaves the unanswered one in doubt`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        val pending = PayCrossResult.Pending(null, PendingReason.SERVER_VERIFY)
+
+        listOf("retry", "do_not_retry").forEach { recovery ->
+            listOf(false, true).forEach { reopened ->
+                coEvery { repository.submitCard(any(), any()) } throws IOException("down") andThen
+                    SubmitCardResponse(true, "tx-5", null, null, null)
+                coEvery { repository.getStatus("tx-5") } returns
+                    StatusResponse("tx-5", "failed", null, null, null, recovery)
+                val shared = PaymentLedger()
+                var vm = viewModelWith(SavedStateHandle(), shared)
+                vm.initialize(token)
+                advanceTimeBy(FORM_SETTLE_MS)
+                vm.submitCard(context, newCard(), emptyMap())
+                advanceTimeBy(FORM_SETTLE_MS)
+                if (reopened) {
+                    vm = viewModelWith(SavedStateHandle(), shared)
+                    vm.initialize(token)
+                    advanceTimeBy(FORM_SETTLE_MS)
+                }
+                val second = if (reopened) newCard() else newCard().copy(pan = "5555555555554444")
+                vm.submitCard(context, second, emptyMap())
+                advanceTimeBy(FORM_SETTLE_MS)
+                if (recovery == "retry") {
+                    assertNull(vm.uiState.value.result)
+                    vm.cancelPayment()
+                }
+
+                assertEquals(pending, vm.uiState.value.result)
+            }
+        }
+    }
+
+    @Test
+    fun `a decline read by a 3DS cancel is pending while another Pay is unanswered`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        coEvery { repository.submitCard(any(), any()) } throws IOException("down") andThen
+            SubmitCardResponse(true, "tx-5", null, null, null)
+        var cancelled = false
+        coEvery { repository.getStatus("tx-5") } answers {
+            if (cancelled) StatusResponse("tx-5", "failed", null, null, null, "retry")
+            else StatusResponse("tx-5", "threeds_challenge", null, null, challengeAction(), null)
+        }
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceTimeBy(FORM_SETTLE_MS)
+        vm.submitCard(context, newCard(), emptyMap())
+        advanceTimeBy(FORM_SETTLE_MS)
+        vm.submitCard(context, newCard().copy(pan = "5555555555554444"), emptyMap())
+        advanceTimeBy(FIRST_POLL_MS)
+        assertTrue(vm.uiState.value.threeDs?.isChallenge == true)
+        cancelled = true
+        vm.cancelPayment()
+        dispatcher.scheduler.runCurrent()
+
+        assertEquals(PayCrossResult.Pending(null, PendingReason.SERVER_VERIFY), vm.uiState.value.result)
+    }
+
+    @Test
+    fun `a request that never left does not clear what an earlier send left unanswered`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        val processing = SubmitCardResponse(null, null, null, "processing", 1)
+
+        listOf(true, false).forEach { sameCall ->
+            var sends = 0
+            coEvery { repository.submitCard(any(), any()) } answers {
+                when {
+                    ++sends > 1 -> throw ConnectException("refused")
+                    sameCall -> processing
+                    else -> throw IOException("reset")
+                }
+            }
+            val vm = viewModel()
+            vm.initialize(token)
+            advanceTimeBy(FORM_SETTLE_MS)
+            repeat(if (sameCall) 1 else 2) {
+                vm.submitCard(context, newCard(), emptyMap())
+                advanceTimeBy(FORM_SETTLE_MS)
+            }
+            vm.cancelPayment()
+
+            assertEquals(2, sends)
+            assertEquals(PayCrossResult.Pending(null, PendingReason.SERVER_VERIFY), vm.uiState.value.result)
+        }
+    }
+
+    @Test
+    fun `a payment that succeeds or a completed session clears the doubt`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        coEvery { repository.submitCard(any(), any()) } throws IOException("down") andThen
+            SubmitCardResponse(true, "tx-5", null, null, null)
+        coEvery { repository.getStatus("tx-5") } returns
+            StatusResponse("tx-5", "success", 9999, "EUR", null, null)
+        val paid = PaymentLedger()
+        val vm = viewModelWith(SavedStateHandle(), paid)
+        vm.initialize(token)
+        advanceTimeBy(FORM_SETTLE_MS)
+        vm.submitCard(context, newCard(), emptyMap())
+        advanceTimeBy(FORM_SETTLE_MS)
+        vm.submitCard(context, newCard().copy(pan = "5555555555554444"), emptyMap())
+        advanceTimeBy(FORM_SETTLE_MS)
+
+        assertEquals(emptySet<String>(), paid["session-123"]?.unansweredKeys)
+
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "completed", latestTransactionId = null)
+        val completed = PaymentLedger()
+        completed.record("session-123", PaymentDoubt(setOf("key"), null))
+        viewModelWith(SavedStateHandle(), completed).initialize(token)
+        advanceTimeBy(FORM_SETTLE_MS)
+
+        assertNull(completed["session-123"])
+    }
+
+    @Test
+    fun `a finished session names its transaction over a remembered one`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getStatus("tx-1") } returns
+            StatusResponse("tx-1", "failed", null, null, null, "retry")
+        coEvery { repository.getStatus("tx-2") } returns
+            StatusResponse("tx-2", "success", 9999, "EUR", null, null)
+
+        listOf(
+            "completed" to PayCrossResult.Success("tx-2", "success", 9999, "EUR"),
+            "expired" to PayCrossResult.Failure("tx-2", Recovery.RESTART)
+        ).forEach { (status, expected) ->
+            coEvery { repository.getSession(any(), any()) } returns
+                sessionResponse(status = status, latestTransactionId = "tx-2")
+            val ledger = PaymentLedger()
+            ledger.record("session-123", PaymentDoubt(emptySet(), "tx-1"))
+            val vm = viewModelWith(SavedStateHandle(), ledger)
+            vm.initialize(token)
+            advanceTimeBy(FORM_SETTLE_MS)
+
+            assertEquals(expected, vm.uiState.value.result)
+        }
     }
 
     @Test
@@ -1813,6 +1970,8 @@ class PaymentViewModelTest {
         restored.cancelPayment()
 
         assertEquals(PayCrossResult.Pending(null, PendingReason.SERVER_VERIFY), restored.uiState.value.result)
+        // WHY: the unanswered Pay keeps the first sheet loading, so its expiry timer would poll virtual time for ever.
+        first.viewModelScope.cancel()
     }
 
     private fun TestScope.viewModelWith(
