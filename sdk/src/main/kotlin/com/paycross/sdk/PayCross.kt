@@ -1,7 +1,10 @@
 package com.paycross.sdk
 
 import androidx.annotation.ColorInt
+import androidx.annotation.MainThread
 import androidx.annotation.VisibleForTesting
+import androidx.lifecycle.LifecycleOwner
+import com.paycross.sdk.internal.FailedAttemptListeners
 import com.paycross.sdk.internal.api.ApiClient
 import com.paycross.sdk.internal.api.ClientIdentity
 
@@ -85,10 +88,31 @@ object PayCross {
 
     internal fun getConfigOrNull(): PayCrossConfig? = config
 
+    /**
+     * Calls listener on the main thread for each payment attempt that fails while the sheet is open, until owner is
+     * destroyed. It is not the outcome of the payment: the PayCrossResult and your server's webhook decide. Do not
+     * fulfil or cancel an order, or create a new session, from it. The Activity that launched the sheet is behind it,
+     * so do not commit fragment transactions or show dialogs here. Register in onCreate, next to
+     * registerForActivityResult. An attempt that fails while the owner is destroyed is not delivered later. After a
+     * process death the launching Activity is recreated only when the sheet closes; to keep hearing attempts, register
+     * in Application.onCreate with ProcessLifecycleOwner.get() (androidx.lifecycle:lifecycle-process) and capture no
+     * Activity.
+     */
+    @MainThread
+    fun addFailedAttemptListener(owner: LifecycleOwner, listener: PayCrossFailedAttemptListener) {
+        FailedAttemptListeners.add(owner, listener)
+    }
+
+    @MainThread
+    fun removeFailedAttemptListener(listener: PayCrossFailedAttemptListener) {
+        FailedAttemptListeners.remove(listener)
+    }
+
     @VisibleForTesting
     internal fun reset() {
         config = null
         ApiClient.reset()
+        FailedAttemptListeners.clear()
     }
 }
 

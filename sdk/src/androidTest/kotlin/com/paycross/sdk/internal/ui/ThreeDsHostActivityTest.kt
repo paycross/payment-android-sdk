@@ -3,6 +3,7 @@ package com.paycross.sdk.internal.ui
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import androidx.activity.result.ActivityResultLauncher
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import androidx.compose.ui.test.waitUntilExactlyOneExists
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -24,6 +26,7 @@ import com.paycross.sdk.PayCross
 import com.paycross.sdk.PayCrossContract
 import com.paycross.sdk.PayCrossEnvironment
 import com.paycross.sdk.PayCrossResult
+import com.paycross.sdk.Recovery
 import com.paycross.sdk.TestCardPrefill
 import com.paycross.sdk.internal.api.PayCrossApi
 import com.paycross.sdk.internal.api.models.SaveCardConfig
@@ -38,6 +41,7 @@ import com.paycross.sdk.internal.repository.PaymentRepository
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
@@ -45,6 +49,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import retrofit2.Response
 import java.util.Calendar
+import java.util.concurrent.CopyOnWriteArrayList
 
 private const val BLANK_PAGE = "data:text/html,%3Chtml%3E%3C%2Fhtml%3E"
 private const val WAIT_MS = 20_000L
@@ -55,8 +60,7 @@ class ThreeDsHostActivityTest {
     @get:Rule
     val compose = createEmptyComposeRule()
 
-    // fake unsigned JWT; gitleaks:allow
-    private val token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzZXNzaW9uLTEyMyIsIm1lcmNoYW50IjoibWVyY2hhbnQtNDU2IiwiYW1vdW50Ijo5OTk5LCJjdXJyZW5jeSI6IkVVUiIsImV4cCI6NDEwMjQ0NDgwMH0.sig" // gitleaks:allow
+    private lateinit var token: String
 
     private val sessionGate = CompletableDeferred<Unit>()
     private var holdSession = false
@@ -66,6 +70,7 @@ class ThreeDsHostActivityTest {
 
     @Before
     fun setUp() {
+        token = freshSessionToken()
         PayCross.init(
             environment = PayCrossEnvironment.STAGING,
             locale = "en",
@@ -147,6 +152,48 @@ class ThreeDsHostActivityTest {
         scenario.result.resultData?.setExtrasClassLoader(PayCrossResult::class.java.classLoader)
         val result = PayCrossContract().parseResult(scenario.result.resultCode, scenario.result.resultData)
         assertEquals(PayCrossResult.Cancelled(transactionId = "tx-1"), result)
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun aSecondSheetForAnOpenSessionFailsAtOnce() {
+        launchForResult()
+        compose.waitUntilExactlyOneExists(hasTestTag(TestTags.PAY_BUTTON), WAIT_MS)
+        val secondResults = CopyOnWriteArrayList<PayCrossResult>()
+        lateinit var secondLauncher: ActivityResultLauncher<String>
+        scenario.onActivity {
+            secondLauncher = it.activityResultRegistry.register("second", PayCrossContract()) { r ->
+                secondResults.add(r)
+            }
+            secondLauncher.launch(token)
+        }
+        compose.waitUntil(WAIT_MS) { secondResults.isNotEmpty() }
+        assertEquals(
+            PayCrossResult.Failure(transactionId = null, recovery = Recovery.CONTACT_SUPPORT),
+            secondResults.single()
+        )
+        assertNotEquals(Lifecycle.State.DESTROYED, scenario.state)
+        compose.waitUntilAtLeastOneExists(hasTestTag(TestTags.PAY_BUTTON), WAIT_MS)
+        Thread.sleep(2_000)
+        assertNotEquals(Lifecycle.State.DESTROYED, scenario.state)
+        compose.onNodeWithTag(TestTags.PAY_BUTTON).assertExists()
+        secondLauncher.unregister()
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun aSecondSheetAfterTheFirstClosedOpensTheForm() {
+        val first = ActivityScenario.launchActivityForResult<PaymentActivity>(
+            PaymentActivity.newIntent(InstrumentationRegistry.getInstrumentation().targetContext, token)
+        )
+        compose.waitUntilExactlyOneExists(hasTestTag(TestTags.PAY_BUTTON), WAIT_MS)
+        first.close()
+        val second = ActivityScenario.launchActivityForResult<PaymentActivity>(
+            PaymentActivity.newIntent(InstrumentationRegistry.getInstrumentation().targetContext, token)
+        )
+        compose.waitUntilExactlyOneExists(hasTestTag(TestTags.PAY_BUTTON), WAIT_MS)
+        assertNotEquals(Lifecycle.State.DESTROYED, second.state)
+        second.close()
     }
 
     @Test

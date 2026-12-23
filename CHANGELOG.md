@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Releases before 0.3.2 predate this file; they are recorded as `v*` git tags.
 
+## [Unreleased]
+
+### Added
+
+- `PayCross.addFailedAttemptListener` reports each failed payment attempt while the sheet stays open.
+
+### Changed
+
+- Closing the sheet after a Pay that got no answer returns `Pending` instead of `Cancelled`.
+- A session token that expires after a Pay that got no answer returns `Pending` instead of `Failure`.
+- Cancelling 3-D Secure returns `Pending` instead of `Cancelled` when the status cannot be read or the payment is still processing.
+- A session token that is already expired when the sheet opens returns `Pending` instead of `Failure`.
+- A final decline returns `Pending` instead of `Failure` while an earlier, different Pay is still unanswered.
+- Cancelling 3-D Secure while the bank is still waiting returns `Pending` instead of `Cancelled` while an earlier Pay is unanswered.
+- A sheet reopened for a session with a waiting 3-D Secure challenge shows the form instead of that challenge.
+
+### Fixed
+
+- Links from the 3-D Secure challenge to a bank app open that app and do not end the step.
+
 ## [0.9.2] - 2026-12-16
 
 ### Fixed

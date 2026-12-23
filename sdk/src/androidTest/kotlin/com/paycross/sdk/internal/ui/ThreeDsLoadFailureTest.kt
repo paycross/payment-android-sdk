@@ -1,8 +1,10 @@
 package com.paycross.sdk.internal.ui
 
+import android.os.Build
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import com.paycross.sdk.internal.api.models.ThreeDsAction
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -43,6 +45,14 @@ class ThreeDsLoadFailureTest {
         server.shutdown()
 
         compose.setChallenge("http://127.0.0.1:$port/acs")
+
+        compose.waitUntil(30_000) { errors.isNotEmpty() }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.O)
+    fun rendererCrashReportsOnErrorAndKeepsTheAppAlive() {
+        compose.setChallenge("chrome://crash")
 
         compose.waitUntil(30_000) { errors.isNotEmpty() }
     }

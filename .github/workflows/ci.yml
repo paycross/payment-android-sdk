@@ -214,7 +214,10 @@ jobs:
             echo "::error::PaymentActivity must launch into the caller's task or results are lost"
             exit 1
           fi
-          if grep -rnE 'FLAG_ACTIVITY_NEW_TASK' sdk/src/main/kotlin; then
+          # WHY: a bank's app opened from 3-D Secure returns no result and belongs in its own task.
+          allowed='sdk/src/main/kotlin/com/paycross/sdk/internal/ui/ThreeDsWebView.kt:    intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK'
+          if grep -rnE 'FLAG_ACTIVITY_NEW_TASK' sdk/src/main/kotlin |
+            awk -v allowed="$allowed" '{ hit = $0; sub(/:[0-9]+:/, ":", hit) } hit == allowed && !skipped++ { next } { print; found = 1 } END { exit !found }'; then
             echo "::error::FLAG_ACTIVITY_NEW_TASK breaks startActivityForResult"
             exit 1
           fi

@@ -1,9 +1,16 @@
 package com.paycross.sdk.internal.ui
 
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.Uri
 import android.net.http.SslError
+import android.os.Bundle
 import android.view.View
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -24,10 +31,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.paycross.sdk.R
 import com.paycross.sdk.internal.api.models.ThreeDsAction
 import java.net.URI
+import java.net.URISyntaxException
 import java.net.URLEncoder
 
 private val RETURN_HOSTS_SUFFIXES = listOf("pay-cross.com", "test-pay-cross.com")
 private const val URL_ENCODING = "UTF-8"
+private const val MAX_APP_LINK_LENGTH = 64 * 1024
+private val URL_SCHEME = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):")
 
 // EMV 3DS requires exact form field names, and some providers send variants such as cReq.
 private val FORM_FIELD_NORMALIZATION = mapOf(
@@ -51,7 +61,8 @@ internal fun ThreeDsWebView(
 
     key(action) {
         val webView = remember {
-            createSecureWebView(context, action.url, onComplete, onError)
+            val onAppLink = appLinkHandler(hidden) { view, url -> openAppLink(context, view, url) }
+            createSecureWebView(context, action.url, onComplete, onError, onAppLink)
         }
 
         LaunchedEffect(webView) {
@@ -91,12 +102,75 @@ private fun createSecureWebView(
     context: android.content.Context,
     actionUrl: String,
     onComplete: () -> Unit,
-    onError: (String) -> Unit
+    onError: (String) -> Unit,
+    onAppLink: (WebView, String) -> Unit
 ): WebView {
     return WebView(context).apply {
         configureSecureSettings()
-        webViewClient = createWebViewClient(actionUrl, onComplete, onError)
+        webViewClient = createWebViewClient(actionUrl, onComplete, onError, onAppLink)
     }
+}
+
+internal enum class ThreeDsLink { LOAD, OPEN_APP, BLOCK }
+
+internal fun threeDsLink(url: String): ThreeDsLink =
+    when (URL_SCHEME.find(url)?.groupValues?.get(1)?.lowercase()) {
+        null, "http", "https", "about", "data", "blob" -> ThreeDsLink.LOAD
+        "file", "content", "javascript" -> ThreeDsLink.BLOCK
+        else -> ThreeDsLink.OPEN_APP
+    }
+
+internal fun appLinkHandler(hidden: Boolean, open: (WebView, String) -> Unit): (WebView, String) -> Unit =
+    { view, url -> if (!hidden) open(view, url) }
+
+internal data class AppLink(val intent: Intent?, val fallbackUrl: String?)
+
+internal fun appLink(url: String, ownPackage: String, handlerPackages: (Intent) -> List<String>): AppLink {
+    // WHY: a huge address overflows the Binder transaction, which throws a bare RuntimeException.
+    if (url.length > MAX_APP_LINK_LENGTH) return AppLink(null, null)
+    val intent = try {
+        if (url.startsWith("intent:", ignoreCase = true)) {
+            Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+        } else {
+            Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        }
+    } catch (e: URISyntaxException) {
+        return AppLink(null, null)
+    } catch (e: IllegalArgumentException) {
+        return AppLink(null, null)
+    }
+    val fallbackUrl = intent.getStringExtra("browser_fallback_url")
+    intent.action = Intent.ACTION_VIEW
+    intent.selector = null
+    intent.component = null
+    intent.clipData = null
+    intent.replaceExtras(null as Bundle?)
+    intent.addCategory(Intent.CATEGORY_BROWSABLE)
+    intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+    val blocked = intent.data?.let { threeDsLink(it.toString()) == ThreeDsLink.BLOCK } == true ||
+        intent.`package` == ownPackage ||
+        ownPackage in handlerPackages(intent)
+    return AppLink(intent.takeUnless { blocked }, fallbackUrl)
+}
+
+@SuppressLint("QueryPermissionsNeeded")
+private fun openAppLink(context: Context, view: WebView, url: String) {
+    val link = appLink(url, context.packageName) { intent ->
+        context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            .map { it.activityInfo.packageName }
+    }
+    val intent = link.intent ?: return
+    try {
+        context.startActivity(intent)
+    } catch (e: ActivityNotFoundException) {
+        view.loadFallback(link.fallbackUrl)
+    } catch (e: SecurityException) {
+        view.loadFallback(link.fallbackUrl)
+    }
+}
+
+internal fun WebView.loadFallback(url: String?) {
+    if (url?.startsWith("https://") == true) loadUrl(url)
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -114,10 +188,28 @@ private fun WebView.configureSecureSettings() {
 internal fun createWebViewClient(
     actionUrl: String,
     onComplete: () -> Unit,
-    onError: (String) -> Unit
+    onError: (String) -> Unit,
+    onAppLink: (WebView, String) -> Unit = { _, _ -> }
 ): WebViewClient {
     val mainFrameUrls = mutableSetOf(actionUrl)
+    var launchedWithoutTap = false
     return object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val url = request.url.toString()
+            return when (threeDsLink(url)) {
+                ThreeDsLink.LOAD -> false
+                ThreeDsLink.BLOCK -> true
+                ThreeDsLink.OPEN_APP -> {
+                    // WHY: real bank pages start their app by script, but a script loop must not trap the shopper.
+                    if (request.isForMainFrame && (request.hasGesture() || !launchedWithoutTap)) {
+                        if (!request.hasGesture()) launchedWithoutTap = true
+                        onAppLink(view, url)
+                    }
+                    true
+                }
+            }
+        }
+
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             mainFrameUrls += url
         }
@@ -142,7 +234,14 @@ internal fun createWebViewClient(
             request: WebResourceRequest,
             error: WebResourceError
         ) {
-            if (request.isForMainFrame) onError(error.description.toString())
+            if (request.isForMainFrame && threeDsLink(request.url.toString()) == ThreeDsLink.LOAD) {
+                onError(error.description.toString())
+            }
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            onError("render process gone")
+            return true
         }
     }
 }
