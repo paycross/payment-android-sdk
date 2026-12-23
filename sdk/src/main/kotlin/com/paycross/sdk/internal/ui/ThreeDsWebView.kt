@@ -212,7 +212,6 @@ internal fun createWebViewClient(
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             mainFrameUrls += url
-            launchedWithoutTap = false
         }
 
         override fun onReceivedSslError(

@@ -147,7 +147,7 @@ class ThreeDsFormTest {
     }
 
     @Test
-    fun `without a tap a page opens an app only once`() {
+    fun `without a tap a challenge step opens an app only once across page loads`() {
         var opened = 0
         val client = createWebViewClient("https://acs.bank.com/c", {}, {}) { _, _ -> opened++ }
         val view = mockk<WebView>(relaxed = true)
@@ -160,7 +160,7 @@ class ThreeDsFormTest {
         assertEquals(3, opened)
         client.onPageStarted(view, "https://acs.bank.com/next", null)
         repeat(2) { client.shouldOverrideUrlLoading(view, scripted) }
-        assertEquals(4, opened)
+        assertEquals(3, opened)
     }
 
     @Test
