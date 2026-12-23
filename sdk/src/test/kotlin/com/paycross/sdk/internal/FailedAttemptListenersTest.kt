@@ -74,6 +74,22 @@ class FailedAttemptListenersTest {
     }
 
     @Test
+    fun `a listener shared by two owners is called once and outlives the second owner`() {
+        val first = Owner()
+        val second = Owner()
+        val shared = Recorder()
+        PayCross.addFailedAttemptListener(first, shared)
+        PayCross.addFailedAttemptListener(second, shared)
+
+        FailedAttemptListeners.deliver(attempt)
+        assertEquals(1, shared.calls)
+
+        second.registry.currentState = Lifecycle.State.DESTROYED
+        FailedAttemptListeners.deliver(attempt)
+        assertEquals(2, shared.calls)
+    }
+
+    @Test
     fun `a removed listener is not called and another still is`() {
         val owner = Owner()
         val removed = Recorder()

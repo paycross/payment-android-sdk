@@ -112,6 +112,9 @@ internal class PaymentViewModel(
     private val removalsInFlight: MutableSet<String> =
         Collections.newSetFromMap(ConcurrentHashMap())
 
+    private val reportedFailures: MutableSet<String> =
+        Collections.newSetFromMap(ConcurrentHashMap())
+
     private var sessionToken: String = ""
 
     private var transactionId: String?
@@ -437,13 +440,15 @@ internal class PaymentViewModel(
                 }
                 return
             } catch (e: HttpException) {
+                // WHY: the server answers these before it looks up the key, so they say nothing about an earlier send of it.
+                val stillInDoubt = (wasUnanswered || attempt > 0) && e.code() in CODES_BEFORE_KEY_LOOKUP
                 // WHY: after a 409 the server may still be processing this key.
-                if (e.code() < 500 && e.code() != HTTP_CONFLICT) {
+                if (!stillInDoubt && e.code() < 500 && e.code() != HTTP_CONFLICT) {
                     unansweredPays -= idempotencyKey
                     reportFailedAttempt(null, Recovery.RETRY, null)
                 }
                 val gatewayError = e.code() == 502 || e.code() == 504
-                if (gatewayError || e.isStillProcessing()) {
+                if (gatewayError || stillInDoubt || e.isStillProcessing()) {
                     unansweredSubmit = idempotencyKey to request
                 } else {
                     forgetUnansweredKey()
@@ -470,7 +475,7 @@ internal class PaymentViewModel(
                     forgetUnansweredKey()
                     val id = response.transactionId
                     if (id != null) {
-                        transactionId = id
+                        acceptTransaction(id)
                         unansweredPays -= idempotencyKey
                         pollStatus(id)
                     } else {
@@ -521,7 +526,7 @@ internal class PaymentViewModel(
         }
 
         if (latest != null) {
-            transactionId = latest
+            acceptTransaction(latest)
             unansweredPays -= idempotencyKey
             pollStatus(latest)
         } else {
@@ -532,6 +537,12 @@ internal class PaymentViewModel(
                 )
             }
         }
+    }
+
+    private fun acceptTransaction(id: String) {
+        val replaced = transactionId
+        if (replaced != null && replaced != id) unansweredPays += REPLACED_PAY
+        transactionId = id
     }
 
     private fun forgetUnansweredKey() {
@@ -566,6 +577,16 @@ internal class PaymentViewModel(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    if (earlierSheet) {
+                        _uiState.update {
+                            if (it.result != null) it
+                            else it.copy(
+                                isLoading = false,
+                                result = PayCrossResult.Pending(transactionId, PendingReason.SERVER_VERIFY)
+                            )
+                        }
+                        return@launch
+                    }
                 }
 
                 delay(pollIntervalMs(clock() - started))
@@ -663,6 +684,7 @@ internal class PaymentViewModel(
 
     private fun reportFailedAttempt(id: String?, recovery: Recovery, recoveryRaw: String?) {
         if (_uiState.value.result != null) return
+        if (id != null && !reportedFailures.add(id)) return
         onFailedAttempt(PayCrossFailedAttempt(id, recovery, recoveryRaw))
     }
 
@@ -787,6 +809,8 @@ internal class PaymentViewModel(
 
         private const val MAX_SUBMIT_ATTEMPTS = 5
         private const val HTTP_CONFLICT = 409
+        private val CODES_BEFORE_KEY_LOOKUP = setOf(401, 403, 429)
+        private const val REPLACED_PAY = "replaced_pay"
         private const val POLL_DEADLINE_MS = 8 * 60 * 1000L
 
         private const val POLL_INTERVAL_MS = 2000L
