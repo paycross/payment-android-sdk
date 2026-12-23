@@ -99,7 +99,7 @@ internal class PaymentActivity : ComponentActivity() {
         viewModelFactory {
             initializer {
                 val repository = PaymentRepositoryOverride.create?.invoke() ?: PaymentRepository()
-                PaymentViewModel(createSavedStateHandle(), repository)
+                PaymentViewModel(createSavedStateHandle(), repository, ledger = PaymentLedger.process)
             }
         }
     }

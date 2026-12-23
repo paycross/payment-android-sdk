@@ -67,12 +67,30 @@ internal data class ThreeDsUi(
     val isChallenge: Boolean
 )
 
+internal data class PaymentDoubt(val lostPay: Boolean, val transactionId: String?)
+
+internal class PaymentLedger {
+    private val doubts = ConcurrentHashMap<String, PaymentDoubt>()
+
+    operator fun get(sessionId: String): PaymentDoubt? = doubts[sessionId]
+
+    fun record(sessionId: String, doubt: PaymentDoubt) {
+        if (doubt.lostPay || doubt.transactionId != null) doubts[sessionId] = doubt
+        else doubts.remove(sessionId)
+    }
+
+    companion object {
+        val process = PaymentLedger()
+    }
+}
+
 internal class PaymentViewModel(
     private val savedStateHandle: SavedStateHandle,
     private val repository: PaymentRepository = PaymentRepository(),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val browserInfoProvider: (Context) -> BrowserInfo = BrowserInfoProvider::collect,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val ledger: PaymentLedger = PaymentLedger()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PaymentUiState())
@@ -93,7 +111,34 @@ internal class PaymentViewModel(
 
     private var transactionId: String?
         get() = savedStateHandle[KEY_TRANSACTION_ID]
-        set(value) { savedStateHandle[KEY_TRANSACTION_ID] = value }
+        set(value) {
+            savedStateHandle[KEY_TRANSACTION_ID] = value
+            recordDoubt()
+        }
+
+    private var lostPay: Boolean
+        get() = savedStateHandle[KEY_LOST_PAY] ?: false
+        set(value) {
+            savedStateHandle[KEY_LOST_PAY] = value
+            recordDoubt()
+        }
+
+    private val mayHavePaid: Boolean
+        get() = lostPay || transactionId != null
+
+    private var ledgerSessionId: String? = null
+
+    private fun recordDoubt() {
+        ledgerSessionId?.let { ledger.record(it, PaymentDoubt(lostPay, transactionId)) }
+    }
+
+    private fun restoreDoubt(sessionId: String) {
+        val known = ledger[sessionId]
+        ledgerSessionId = sessionId
+        if (known?.lostPay == true) lostPay = true
+        if (transactionId == null) known?.transactionId?.let { transactionId = it }
+        recordDoubt()
+    }
 
     var lastTransactionId: String?
         get() = savedStateHandle[KEY_LAST_TRANSACTION_ID]
@@ -112,8 +157,15 @@ internal class PaymentViewModel(
                 return@launch
             }
 
+            restoreDoubt(claims.sessionId)
+
             if (claims.isExpired(clock() / 1000)) {
-                failInitialization(UiText.Resource(R.string.paycross_session_expired))
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        result = PayCrossResult.Pending(transactionId, PendingReason.SERVER_VERIFY)
+                    )
+                }
                 return@launch
             }
 
@@ -344,6 +396,8 @@ internal class PaymentViewModel(
         }
         unansweredSubmit = null
         savedStateHandle[KEY_UNANSWERED_KEY] = idempotencyKey
+        val lostBefore = lostPay
+        lostPay = true
 
         repeat(MAX_SUBMIT_ATTEMPTS) {
             val response = try {
@@ -358,6 +412,7 @@ internal class PaymentViewModel(
                 }
                 return
             } catch (e: HttpException) {
+                if (e.code() < 500) lostPay = lostBefore
                 if (e.code() == 502 || e.code() == 504) {
                     unansweredSubmit = idempotencyKey to request
                     _uiState.update {
@@ -389,6 +444,7 @@ internal class PaymentViewModel(
                     val id = response.transactionId
                     if (id != null) {
                         transactionId = id
+                        lostPay = false
                         pollStatus(id)
                     } else {
                         resolveSuccessWithoutId()
@@ -397,6 +453,7 @@ internal class PaymentViewModel(
                 }
                 response.retryAfter != null -> delay(response.retryAfter * 1000L)
                 else -> {
+                    lostPay = lostBefore
                     forgetUnansweredKey()
                     _uiState.update {
                         it.copy(
@@ -426,6 +483,7 @@ internal class PaymentViewModel(
 
         if (latest != null) {
             transactionId = latest
+            lostPay = false
             pollStatus(latest)
         } else {
             _uiState.update {
@@ -444,6 +502,7 @@ internal class PaymentViewModel(
     private fun pollStatus(transactionId: String) {
         if (pollJob?.isActive == true) return
         lastTransactionId = transactionId
+        this.transactionId = transactionId
 
         _uiState.update { it.copy(isLoading = true) }
         pollJob = viewModelScope.launch(dispatcher) {
@@ -516,6 +575,7 @@ internal class PaymentViewModel(
                         )
                     }
                 } else {
+                    transactionId = null
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -560,7 +620,11 @@ internal class PaymentViewModel(
                 else it.copy(
                     isLoading = false,
                     threeDs = null,
-                    result = PayCrossResult.Failure(transactionId, Recovery.RESTART)
+                    result = if (mayHavePaid) {
+                        PayCrossResult.Pending(transactionId, PendingReason.SERVER_VERIFY)
+                    } else {
+                        PayCrossResult.Failure(null, Recovery.RESTART)
+                    }
                 )
             }
         }
@@ -603,7 +667,12 @@ internal class PaymentViewModel(
         val id = lastTransactionId
         val inChallenge = _uiState.value.threeDs?.isChallenge == true
         if (!inChallenge || id == null) {
-            _uiState.update { if (it.result != null) it else it.copy(result = PayCrossResult.Cancelled(id)) }
+            val outcome = if (mayHavePaid) {
+                PayCrossResult.Pending(transactionId, PendingReason.SERVER_VERIFY)
+            } else {
+                PayCrossResult.Cancelled(id)
+            }
+            _uiState.update { if (it.result != null) it else it.copy(result = outcome) }
             return
         }
 
@@ -615,7 +684,7 @@ internal class PaymentViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                PayCrossResult.Cancelled(id)
+                PayCrossResult.Pending(id, PendingReason.SERVER_VERIFY)
             }
             _uiState.update {
                 if (it.result != null) it
@@ -631,15 +700,21 @@ internal class PaymentViewModel(
             if (recovery == Recovery.VERIFY_BEFORE_RETRY) {
                 PayCrossResult.Pending(transactionId = id, reason = PendingReason.SERVER_VERIFY)
             } else {
+                transactionId = null
                 PayCrossResult.Failure(transactionId = id, recovery = recovery, recoveryRaw = status.recovery)
             }
         }
-        else -> PayCrossResult.Cancelled(id)
+        else -> if (status.status.startsWith(STATUS_THREEDS_PREFIX)) {
+            PayCrossResult.Cancelled(id)
+        } else {
+            PayCrossResult.Pending(id, PendingReason.SERVER_VERIFY)
+        }
     }
 
     companion object {
         private const val KEY_TRANSACTION_ID = "transaction_id"
         private const val KEY_LAST_TRANSACTION_ID = "last_transaction_id"
+        private const val KEY_LOST_PAY = "lost_pay"
         private const val KEY_GOOGLE_PAY_FIELDS = "google_pay_field_values"
         private const val KEY_UNANSWERED_KEY = "unanswered_idempotency_key"
 
@@ -660,6 +735,7 @@ internal class PaymentViewModel(
         private const val STATUS_SUCCESS = "success"
         private const val STATUS_AUTHORIZED = "authorized"
         private const val STATUS_FAILED = "failed"
+        private const val STATUS_THREEDS_PREFIX = "threeds_"
         private const val STATUS_THREEDS_FINGERPRINT = "threeds_fingerprint"
         private const val STATUS_THREEDS_CHALLENGE = "threeds_challenge"
     }
