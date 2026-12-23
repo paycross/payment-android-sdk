@@ -47,21 +47,23 @@ payment.launch(sessionToken)
 
 | What happened | Result |
 |---|---|
-| The customer closes the sheet before pressing Pay | `Cancelled` |
+| The customer closes the sheet before pressing Pay, and no earlier Pay is unconfirmed | `Cancelled` |
+| The payment request never left the phone (unknown host, refused connection, no route), nothing earlier is unconfirmed, then the customer closes the sheet | `Cancelled` |
 | The payment request is refused, nothing earlier is unconfirmed, then the customer closes the sheet | `Cancelled` |
-| The payment request gets no answer (network or server error), then the customer closes the sheet | `Pending`, with no transaction id |
+| The payment request gets no answer (timeout, dropped connection, server error or HTTP 409), then the customer closes the sheet | `Pending`, with no transaction id |
+| An earlier payment request is still unanswered, and a later, different one ends in a final decline | `Pending`, with no transaction id |
 | The payment request gets no answer, then the session token expires on the open form | `Pending`, with no transaction id |
 | A decline the customer can retry, then they close the sheet | `Cancelled`, with the declined transaction id |
 | A decline the customer can retry, then the session token expires | `Failure` with recovery `RESTART` |
-| A final decline | `Failure` |
+| A final decline, and no earlier Pay is unconfirmed | `Failure` |
 | The bank asks you to verify before retrying, or the SDK's status check times out (`poll_timeout`) | `Pending` |
-| The customer cancels during 3-D Secure and the payment has already finished | `Success` or `Failure` (`Pending` if it must be verified) |
+| The customer cancels during 3-D Secure and the payment has already finished | `Success` or `Failure` (`Pending` if it must be verified, or if it was declined while an earlier Pay is unconfirmed) |
 | The customer cancels during 3-D Secure and the outcome cannot be read or is still processing | `Pending`, with the transaction id |
 | The customer cancels during 3-D Secure while the bank is still waiting for them | `Cancelled`, with the transaction id |
 | The session token had already expired when the sheet opened | `Pending`, with the transaction id if known. Always check your server first |
-| The server says the session expired | `Failure` with recovery `RESTART`, with the session's latest transaction id |
+| The server says the session expired | `Failure` with recovery `RESTART`, with the session's latest transaction id if known |
 
-Check your server on `Pending` and `Cancelled`, and on app restart.
+Check your server on `Pending` and `Cancelled`, and on app restart. After a fresh app start an open session does not tell the SDK about a payment that is still running, so check your server before showing the form again.
 
 ## Data safety
 

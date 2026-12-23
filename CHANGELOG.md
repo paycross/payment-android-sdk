@@ -15,6 +15,7 @@ Releases before 0.3.2 predate this file; they are recorded as `v*` git tags.
 - A session token that expires after a Pay that got no answer returns `Pending` instead of `Failure`.
 - Cancelling 3-D Secure returns `Pending` instead of `Cancelled` when the status cannot be read or the payment is still processing.
 - A session token that is already expired when the sheet opens returns `Pending` instead of `Failure`.
+- A final decline returns `Pending` instead of `Failure` while an earlier, different Pay is still unanswered.
 
 ### Fixed
 
