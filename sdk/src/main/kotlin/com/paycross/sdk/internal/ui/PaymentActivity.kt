@@ -67,6 +67,7 @@ import com.paycross.sdk.PayCrossResult
 import com.paycross.sdk.R
 import com.paycross.sdk.Recovery
 import com.paycross.sdk.ThemeMode
+import com.paycross.sdk.internal.FailedAttemptListeners
 import com.paycross.sdk.internal.repository.PaymentRepository
 import com.paycross.sdk.internal.ui.theme.AppearanceResolver
 import com.paycross.sdk.internal.ui.theme.PayCrossTheme
@@ -99,7 +100,12 @@ internal class PaymentActivity : ComponentActivity() {
         viewModelFactory {
             initializer {
                 val repository = PaymentRepositoryOverride.create?.invoke() ?: PaymentRepository()
-                PaymentViewModel(createSavedStateHandle(), repository, ledger = PaymentLedger.process)
+                PaymentViewModel(
+                    createSavedStateHandle(),
+                    repository,
+                    ledger = PaymentLedger.process,
+                    onFailedAttempt = FailedAttemptListeners::send
+                )
             }
         }
     }

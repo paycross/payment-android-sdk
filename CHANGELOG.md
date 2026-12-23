@@ -9,6 +9,10 @@ Releases before 0.3.2 predate this file; they are recorded as `v*` git tags.
 
 ## [Unreleased]
 
+### Added
+
+- `PayCross.addFailedAttemptListener` reports each failed payment attempt while the sheet stays open.
+
 ### Changed
 
 - Closing the sheet after a Pay that got no answer returns `Pending` instead of `Cancelled`.

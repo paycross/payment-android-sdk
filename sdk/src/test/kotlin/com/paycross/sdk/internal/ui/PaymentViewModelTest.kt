@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import com.paycross.sdk.PayCrossFailedAttempt
 import com.paycross.sdk.PayCrossResult
 import com.paycross.sdk.PendingReason
 import com.paycross.sdk.R
@@ -70,12 +71,16 @@ class PaymentViewModelTest {
     private val repository = mockk<PaymentRepository>()
     private val context = mockk<Context>(relaxed = true)
 
-    private fun TestScope.viewModel(clock: () -> Long = virtualClock()) = PaymentViewModel(
+    private fun TestScope.viewModel(
+        clock: () -> Long = virtualClock(),
+        onFailedAttempt: (PayCrossFailedAttempt) -> Unit = {}
+    ) = PaymentViewModel(
         savedStateHandle = SavedStateHandle(),
         repository = repository,
         dispatcher = dispatcher,
         browserInfoProvider = { browserInfo() },
-        clock = clock
+        clock = clock,
+        onFailedAttempt = onFailedAttempt
     )
 
     private fun TestScope.viewModelIn(store: ViewModelStore): PaymentViewModel =
@@ -2089,6 +2094,201 @@ class PaymentViewModelTest {
         assertEquals(PayCrossResult.Pending(null, PendingReason.SERVER_VERIFY), restored.uiState.value.result)
         // WHY: the unanswered Pay keeps the first sheet loading, so its expiry timer would poll virtual time for ever.
         first.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a retryable decline is reported while the sheet stays open`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        coEvery { repository.submitCard(any(), any()) } returns
+            SubmitCardResponse(true, "tx-6", null, null, null)
+        coEvery { repository.getStatus("tx-6") } returns
+            StatusResponse("tx-6", "failed", null, null, null, "change_method")
+        val reports = mutableListOf<PayCrossFailedAttempt>()
+
+        val vm = viewModel(onFailedAttempt = { reports += it })
+        vm.initialize(token)
+        advanceTimeBy(FORM_SETTLE_MS)
+        vm.submitCard(context, newCard(), emptyMap())
+        advanceTimeBy(FORM_SETTLE_MS)
+
+        assertEquals(listOf(PayCrossFailedAttempt("tx-6", Recovery.CHANGE_METHOD, "change_method")), reports)
+        assertNull(vm.uiState.value.result)
+    }
+
+    @Test
+    fun `a final decline is reported and the result follows`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        coEvery { repository.submitCard(any(), any()) } returns
+            SubmitCardResponse(true, "tx-6", null, null, null)
+        coEvery { repository.getStatus("tx-6") } returns
+            StatusResponse("tx-6", "failed", null, null, null, "do_not_retry")
+        val reports = mutableListOf<PayCrossFailedAttempt>()
+        val resultsAtReport = mutableListOf<PayCrossResult?>()
+        lateinit var vm: PaymentViewModel
+
+        vm = viewModel(onFailedAttempt = {
+            reports += it
+            resultsAtReport += vm.uiState.value.result
+        })
+        vm.initialize(token)
+        advanceTimeBy(FORM_SETTLE_MS)
+        vm.submitCard(context, newCard(), emptyMap())
+        advanceTimeBy(FORM_SETTLE_MS)
+
+        assertEquals(listOf(PayCrossFailedAttempt("tx-6", Recovery.DO_NOT_RETRY, "do_not_retry")), reports)
+        assertEquals(listOf<PayCrossResult?>(null), resultsAtReport)
+        assertTrue(vm.uiState.value.result is PayCrossResult.Failure)
+    }
+
+    @Test
+    fun `a decline behind an unanswered Pay is reported though the result is pending`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        coEvery { repository.submitCard(any(), any()) } throws IOException("down") andThen
+            SubmitCardResponse(true, "tx-5", null, null, null)
+        coEvery { repository.getStatus("tx-5") } returns
+            StatusResponse("tx-5", "failed", null, null, null, "do_not_retry")
+        val reports = mutableListOf<PayCrossFailedAttempt>()
+
+        val vm = viewModel(onFailedAttempt = { reports += it })
+        vm.initialize(token)
+        advanceTimeBy(FORM_SETTLE_MS)
+        vm.submitCard(context, newCard(), emptyMap())
+        advanceTimeBy(FORM_SETTLE_MS)
+        vm.submitCard(context, newCard().copy(pan = "5555555555554444"), emptyMap())
+        advanceTimeBy(FORM_SETTLE_MS)
+
+        assertEquals(PayCrossResult.Pending(null, PendingReason.SERVER_VERIFY), vm.uiState.value.result)
+        assertEquals(listOf(PayCrossFailedAttempt("tx-5", Recovery.DO_NOT_RETRY, "do_not_retry")), reports)
+    }
+
+    @Test
+    fun `a refused Pay is reported without a transaction id`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        val refusals: List<Pair<String, () -> SubmitCardResponse>> = listOf(
+            "HTTP 422" to { throw httpException(422) },
+            "success false" to { SubmitCardResponse(false, null, null, "Declined", null) }
+        )
+        for ((name, answer) in refusals) {
+            coEvery { repository.submitCard(any(), any()) } answers { answer() }
+            val reports = mutableListOf<PayCrossFailedAttempt>()
+
+            val vm = viewModel(onFailedAttempt = { reports += it })
+            vm.initialize(token)
+            advanceTimeBy(FORM_SETTLE_MS)
+            vm.submitCard(context, newCard(), emptyMap())
+            advanceTimeBy(FORM_SETTLE_MS)
+
+            assertEquals(name, listOf(PayCrossFailedAttempt(null, Recovery.RETRY, null)), reports)
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `a Pay that could not leave is reported, a resend of an unanswered one is not`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        coEvery { repository.submitCard(any(), any()) } throws UnknownHostException()
+        val notSent = mutableListOf<PayCrossFailedAttempt>()
+
+        val first = viewModel(onFailedAttempt = { notSent += it })
+        first.initialize(token)
+        advanceTimeBy(FORM_SETTLE_MS)
+        first.submitCard(context, newCard(), emptyMap())
+        advanceTimeBy(FORM_SETTLE_MS)
+
+        assertEquals(listOf(PayCrossFailedAttempt(null, Recovery.RETRY, null)), notSent)
+        first.viewModelScope.cancel()
+
+        coEvery { repository.submitCard(any(), any()) } throws IOException("down") andThenThrows UnknownHostException()
+        val resent = mutableListOf<PayCrossFailedAttempt>()
+
+        val second = viewModel(onFailedAttempt = { resent += it })
+        second.initialize(token)
+        advanceTimeBy(FORM_SETTLE_MS)
+        second.submitCard(context, newCard(), emptyMap())
+        advanceTimeBy(FORM_SETTLE_MS)
+        second.submitCard(context, newCard(), emptyMap())
+        advanceTimeBy(FORM_SETTLE_MS)
+
+        coVerify(exactly = 3) { repository.submitCard(any(), any()) }
+        assertEquals(emptyList<PayCrossFailedAttempt>(), resent)
+        second.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `an unclear outcome reports nothing`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        coEvery { repository.getStatus("tx-6") } returns
+            StatusResponse("tx-6", "failed", null, null, null, "verify_before_retry")
+        val outcomes: List<Pair<String, () -> SubmitCardResponse>> = listOf(
+            "IOException" to { throw IOException("down") },
+            "HTTP 500" to { throw httpException(500) },
+            "HTTP 409" to { throw httpException(409) },
+            "verify_before_retry" to { SubmitCardResponse(true, "tx-6", null, null, null) }
+        )
+        for ((name, answer) in outcomes) {
+            coEvery { repository.submitCard(any(), any()) } answers { answer() }
+            val reports = mutableListOf<PayCrossFailedAttempt>()
+
+            val vm = viewModel(onFailedAttempt = { reports += it })
+            vm.initialize(token)
+            advanceTimeBy(FORM_SETTLE_MS)
+            vm.submitCard(context, newCard(), emptyMap())
+            advanceTimeBy(FORM_SETTLE_MS)
+
+            assertEquals(name, emptyList<PayCrossFailedAttempt>(), reports)
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `a 3-D Secure cancel that reads a decline reports it`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession("session-123", token) } returns
+            sessionResponse(status = "open", latestTransactionId = "tx-42")
+        var cancelled = false
+        coEvery { repository.getStatus("tx-42") } answers {
+            if (cancelled) StatusResponse("tx-42", "failed", null, null, null, "do_not_retry")
+            else StatusResponse("tx-42", "threeds_challenge", null, null, challengeAction(), null)
+        }
+        val reports = mutableListOf<PayCrossFailedAttempt>()
+
+        val vm = viewModel(onFailedAttempt = { reports += it })
+        vm.initialize(token)
+        advanceTimeBy(FIRST_POLL_MS)
+        dispatcher.scheduler.runCurrent()
+        assertTrue(vm.uiState.value.threeDs?.isChallenge == true)
+        cancelled = true
+        vm.cancelPayment()
+        dispatcher.scheduler.runCurrent()
+
+        assertEquals(listOf(PayCrossFailedAttempt("tx-42", Recovery.DO_NOT_RETRY, "do_not_retry")), reports)
+        assertTrue(vm.uiState.value.result is PayCrossResult.Failure)
+    }
+
+    @Test
+    fun `cancel on the form and session expiry report nothing`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        val reports = mutableListOf<PayCrossFailedAttempt>()
+
+        val cancelledVm = viewModel(onFailedAttempt = { reports += it })
+        cancelledVm.initialize(token)
+        advanceTimeBy(FORM_SETTLE_MS)
+        cancelledVm.cancelPayment()
+        assertEquals(PayCrossResult.Cancelled(null), cancelledVm.uiState.value.result)
+        cancelledVm.viewModelScope.cancel()
+
+        val expiredVm = viewModel(onFailedAttempt = { reports += it })
+        expiredVm.initialize(shortLivedToken)
+        advanceUntilIdle()
+
+        assertEquals(PayCrossResult.Failure(null, Recovery.RESTART), expiredVm.uiState.value.result)
+        assertEquals(emptyList<PayCrossFailedAttempt>(), reports)
     }
 
     private fun TestScope.viewModelWith(

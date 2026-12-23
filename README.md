@@ -67,6 +67,22 @@ payment.launch(sessionToken)
 
 Check your server on `Pending` and `Cancelled`, and on app restart. After a fresh app start an open session does not tell the SDK about a payment that is still running, so check your server before showing the form again.
 
+## Failed attempts
+
+```kotlin
+PayCross.addFailedAttemptListener(this) { attempt ->
+    Log.d("Checkout", "failed attempt ${attempt.transactionId}: ${attempt.recovery}")
+}
+```
+
+The listener is called on the main thread for each payment attempt that fails while the sheet is open, also when the sheet stays open for a retry, until the owner is destroyed. It is not the outcome of the payment: the `PayCrossResult` and your server's webhook decide. The webhook is the source of truth. Do not fulfil or cancel an order, or create a new session, from it.
+
+- The Activity that launched the sheet is behind it, so do not commit fragment transactions or show dialogs in the listener.
+- Register in `onCreate`, next to `registerForActivityResult`. An attempt that fails while the owner is destroyed is not delivered later.
+- After a process death the launching Activity is recreated only when the sheet closes. To keep hearing attempts, register in `Application.onCreate` with `ProcessLifecycleOwner.get()` (`androidx.lifecycle:lifecycle-process`) and capture no Activity.
+- A refused Pay, or one that could not leave the phone, has no transaction id. An unanswered Pay is not reported.
+- A reopened sheet can report the last failed attempt again, so deduplicate by transaction id.
+
 ## Data safety
 
 The SDK sends payment data to the PayCross API over HTTPS: `https://checkout.pay-cross.com/api` in `PRODUCTION`, and `https://checkout.test-pay-cross.com/api` in `STAGING`. It keeps no card data on the device and does not log requests. Its only permission is `INTERNET`. It does not read an advertising ID, an Android ID, the location, contacts or the network state, and it has no analytics code. The SDK does not send the shopper's IP address; the server reads it. The bank's 3-D Secure page and Google Pay are served by their owners. A shopper can remove a saved card, which sends a delete request to the PayCross API.

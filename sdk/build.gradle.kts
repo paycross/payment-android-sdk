@@ -172,6 +172,7 @@ dependencies {
     // api, not implementation: their types appear in the public SDK signatures.
     api("androidx.activity:activity-compose:1.13.0")
     api("androidx.annotation:annotation:1.11.0")
+    api("androidx.lifecycle:lifecycle-common:2.10.0")
     implementation("androidx.core:core-ktx:1.18.0")
 
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.10.0")

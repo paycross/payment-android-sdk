@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.gson.JsonParser
+import com.paycross.sdk.PayCrossFailedAttempt
 import com.paycross.sdk.PayCrossResult
 import com.paycross.sdk.PendingReason
 import com.paycross.sdk.R
@@ -93,7 +94,8 @@ internal class PaymentViewModel(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val browserInfoProvider: (Context) -> BrowserInfo = BrowserInfoProvider::collect,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val ledger: PaymentLedger = PaymentLedger()
+    private val ledger: PaymentLedger = PaymentLedger(),
+    private val onFailedAttempt: (PayCrossFailedAttempt) -> Unit = {}
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PaymentUiState())
@@ -422,7 +424,10 @@ internal class PaymentViewModel(
             val response = try {
                 repository.submitCard(idempotencyKey, request)
             } catch (e: IOException) {
-                if (!wasUnanswered && attempt == 0 && e.provesNotSent()) unansweredPays -= idempotencyKey
+                if (!wasUnanswered && attempt == 0 && e.provesNotSent()) {
+                    unansweredPays -= idempotencyKey
+                    reportFailedAttempt(null, Recovery.RETRY, null)
+                }
                 unansweredSubmit = idempotencyKey to request
                 _uiState.update {
                     it.copy(
@@ -433,7 +438,10 @@ internal class PaymentViewModel(
                 return
             } catch (e: HttpException) {
                 // WHY: after a 409 the server may still be processing this key.
-                if (e.code() < 500 && e.code() != HTTP_CONFLICT) unansweredPays -= idempotencyKey
+                if (e.code() < 500 && e.code() != HTTP_CONFLICT) {
+                    unansweredPays -= idempotencyKey
+                    reportFailedAttempt(null, Recovery.RETRY, null)
+                }
                 val gatewayError = e.code() == 502 || e.code() == 504
                 if (gatewayError || e.isStillProcessing()) {
                     unansweredSubmit = idempotencyKey to request
@@ -474,6 +482,7 @@ internal class PaymentViewModel(
                 else -> {
                     unansweredPays -= idempotencyKey
                     forgetUnansweredKey()
+                    reportFailedAttempt(null, Recovery.RETRY, null)
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -610,6 +619,7 @@ internal class PaymentViewModel(
                         )
                     }
                 } else if (recovery.isRetryable) {
+                    reportFailedAttempt(status.transactionId, recovery, status.recovery)
                     transactionId = null
                     handledThreeDsActions.clear()
                     _uiState.update {
@@ -620,6 +630,7 @@ internal class PaymentViewModel(
                         )
                     }
                 } else {
+                    reportFailedAttempt(status.transactionId, recovery, status.recovery)
                     transactionId = null
                     _uiState.update {
                         it.copy(
@@ -648,6 +659,11 @@ internal class PaymentViewModel(
             else -> return false
         }
         return true
+    }
+
+    private fun reportFailedAttempt(id: String?, recovery: Recovery, recoveryRaw: String?) {
+        if (_uiState.value.result != null) return
+        onFailedAttempt(PayCrossFailedAttempt(id, recovery, recoveryRaw))
     }
 
     // WHY: no id with Pending, because the declined one would check as failed while the unanswered Pay may be paid.
@@ -749,6 +765,7 @@ internal class PaymentViewModel(
             if (recovery == Recovery.VERIFY_BEFORE_RETRY) {
                 PayCrossResult.Pending(transactionId = id, reason = PendingReason.SERVER_VERIFY)
             } else {
+                reportFailedAttempt(id, recovery, status.recovery)
                 transactionId = null
                 declineResult(id, recovery, status.recovery)
             }
