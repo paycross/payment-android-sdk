@@ -1,7 +1,10 @@
 package com.paycross.sdk.internal.ui
 
+import android.net.Uri
 import android.net.http.SslError
 import android.webkit.SslErrorHandler
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import io.mockk.every
 import io.mockk.mockk
@@ -91,5 +94,53 @@ class ThreeDsFormTest {
         client.onPageStarted(view, "https://redirected.bank.net/3ds", null)
         client.onReceivedSslError(view, handler, sslError)
         assertEquals("SSL certificate error", error)
+    }
+
+    @Test
+    fun `only web pages load in the challenge`() {
+        val expected = mapOf(
+            "https://a.b" to ThreeDsLink.LOAD,
+            "about:blank" to ThreeDsLink.LOAD,
+            "intent://x#Intent;end" to ThreeDsLink.OPEN_APP,
+            "bankid:///" to ThreeDsLink.OPEN_APP,
+            "FILE:///etc" to ThreeDsLink.BLOCK,
+            "content://x" to ThreeDsLink.BLOCK,
+            "javascript:1" to ThreeDsLink.BLOCK
+        )
+        assertEquals(expected, expected.mapValues { threeDsLink(it.key) })
+    }
+
+    @Test
+    fun `a bank link is handed over and does not end the step`() {
+        val errors = mutableListOf<String>()
+        val opened = mutableListOf<String>()
+        val client = createWebViewClient(
+            actionUrl = "https://acs.bank.com/c",
+            onComplete = {},
+            onError = { errors += it },
+            onAppLink = { _, url -> opened += url }
+        )
+        val view = mockk<WebView>(relaxed = true)
+        val bank = mainFrameRequest("bankid:///")
+        val web = mainFrameRequest("https://acs.bank.com/next")
+        val error = mockk<WebResourceError> { every { description } returns "failed" }
+
+        assertTrue(client.shouldOverrideUrlLoading(view, bank))
+        assertFalse(client.shouldOverrideUrlLoading(view, web))
+        assertEquals(listOf("bankid:///"), opened)
+
+        client.onReceivedError(view, bank, error)
+        assertEquals(emptyList<String>(), errors)
+        client.onReceivedError(view, web, error)
+        assertEquals(listOf("failed"), errors)
+    }
+
+    private fun mainFrameRequest(address: String): WebResourceRequest {
+        val uri = mockk<Uri>()
+        every { uri.toString() } returns address
+        return mockk {
+            every { url } returns uri
+            every { isForMainFrame } returns true
+        }
     }
 }
