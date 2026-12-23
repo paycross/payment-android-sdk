@@ -60,7 +60,7 @@ sealed class PayCrossResult : Parcelable {
      * The shopper cancelled the payment flow.
      *
      * @property transactionId Last transaction the sheet created, or null if none existed. A cancel
-     *   after a decline or during 3-D Secure can leave a real transaction on the merchant's side.
+     *   after a decline can leave a real transaction on the merchant's side.
      */
     @Parcelize
     data class Cancelled(val transactionId: String?) : PayCrossResult()
