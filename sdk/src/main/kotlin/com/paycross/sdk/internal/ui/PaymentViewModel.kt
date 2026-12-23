@@ -143,7 +143,12 @@ internal class PaymentViewModel(
         val known = ledger[sessionId]
         ledgerSessionId = sessionId
         if (known != null) unansweredPays = unansweredPays + known.unansweredKeys
-        if (transactionId == null) known?.transactionId?.let { transactionId = it }
+        if (transactionId == null) {
+            known?.transactionId?.let {
+                savedStateHandle[KEY_EARLIER_SHEET_TRANSACTION_ID] = it
+                transactionId = it
+            }
+        }
         recordDoubt()
     }
 
@@ -221,7 +226,9 @@ internal class PaymentViewModel(
                 }
                 else -> {
                     claims.expiresAt?.let { watchSessionExpiry(it) }
-                    resumeTransactionId?.let { pollStatus(it) }
+                    resumeTransactionId?.let {
+                        pollStatus(it, fromEarlierSheet = it == savedStateHandle[KEY_EARLIER_SHEET_TRANSACTION_ID])
+                    }
                 }
             }
         }
@@ -425,21 +432,19 @@ internal class PaymentViewModel(
                 }
                 return
             } catch (e: HttpException) {
-                // WHY: 409 means the server is already processing this key.
+                // WHY: after a 409 the server may still be processing this key.
                 if (e.code() < 500 && e.code() != HTTP_CONFLICT) unansweredPays -= idempotencyKey
-                if (e.code() == 502 || e.code() == 504) {
+                val gatewayError = e.code() == 502 || e.code() == 504
+                if (gatewayError || e.isStillProcessing()) {
                     unansweredSubmit = idempotencyKey to request
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = UiText.Resource(R.string.paycross_error_network)
-                        )
-                    }
                 } else {
                     forgetUnansweredKey()
-                    _uiState.update {
-                        it.copy(isLoading = false, error = SUBMISSION_FAILED)
-                    }
+                }
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        error = if (gatewayError) UiText.Resource(R.string.paycross_error_network) else SUBMISSION_FAILED
+                    )
                 }
                 return
             } catch (e: CancellationException) {
@@ -486,6 +491,12 @@ internal class PaymentViewModel(
         }
     }
 
+    // WHY: of the 409 answers only "still processing" carries retry_after; the others reject the key for good.
+    private fun HttpException.isStillProcessing(): Boolean = code() == HTTP_CONFLICT &&
+        runCatching {
+            JsonParser.parseString(response()?.errorBody()?.string()).asJsonObject.get("retry_after")?.isJsonNull == false
+        }.getOrDefault(false)
+
     // WHY: OkHttp resends on its own; an earlier try that may have left the phone rides along as suppressed.
     private fun Throwable.provesNotSent(): Boolean =
         (this is UnknownHostException || this is ConnectException || this is NoRouteToHostException) &&
@@ -518,8 +529,9 @@ internal class PaymentViewModel(
         savedStateHandle.remove<String>(KEY_UNANSWERED_KEY)
     }
 
-    private fun pollStatus(transactionId: String) {
+    private fun pollStatus(transactionId: String, fromEarlierSheet: Boolean = false) {
         if (pollJob?.isActive == true) return
+        if (!fromEarlierSheet) savedStateHandle.remove<String>(KEY_EARLIER_SHEET_TRANSACTION_ID)
         lastTransactionId = transactionId
         this.transactionId = transactionId
 
@@ -527,10 +539,21 @@ internal class PaymentViewModel(
         pollJob = viewModelScope.launch(dispatcher) {
             val started = clock()
             val deadline = started + POLL_DEADLINE_MS
+            var earlierSheet = fromEarlierSheet
 
             while (clock() < deadline) {
                 try {
-                    if (handleStatus(repository.getStatus(transactionId))) return@launch
+                    val status = repository.getStatus(transactionId)
+                    // WHY: a challenge an earlier sheet left may be spent, and showing it again would block paying another way.
+                    if (earlierSheet && status.status.startsWith(STATUS_THREEDS_PREFIX)) {
+                        _uiState.update { it.copy(isLoading = false) }
+                        return@launch
+                    }
+                    if (earlierSheet) {
+                        earlierSheet = false
+                        savedStateHandle.remove<String>(KEY_EARLIER_SHEET_TRANSACTION_ID)
+                    }
+                    if (handleStatus(status)) return@launch
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -730,7 +753,7 @@ internal class PaymentViewModel(
                 declineResult(id, recovery, status.recovery)
             }
         }
-        else -> if (status.status.startsWith(STATUS_THREEDS_PREFIX)) {
+        else -> if (status.status.startsWith(STATUS_THREEDS_PREFIX) && !lostPay) {
             PayCrossResult.Cancelled(id)
         } else {
             PayCrossResult.Pending(id, PendingReason.SERVER_VERIFY)
@@ -740,6 +763,7 @@ internal class PaymentViewModel(
     companion object {
         private const val KEY_TRANSACTION_ID = "transaction_id"
         private const val KEY_LAST_TRANSACTION_ID = "last_transaction_id"
+        private const val KEY_EARLIER_SHEET_TRANSACTION_ID = "earlier_sheet_transaction_id"
         private const val KEY_UNANSWERED_PAYS = "unanswered_pays"
         private const val KEY_GOOGLE_PAY_FIELDS = "google_pay_field_values"
         private const val KEY_UNANSWERED_KEY = "unanswered_idempotency_key"

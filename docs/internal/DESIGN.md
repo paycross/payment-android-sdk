@@ -508,7 +508,7 @@ Only `RETRY` and `CHANGE_METHOD` re-arm the payment form (`recovery.isRetryable`
 |--------|-----------|--------------|-----------|
 | `POLL_TIMEOUT` | `poll_timeout` | "We could not confirm this payment" | The SDK's status poll reached its deadline without an outcome |
 | `RESULT_LOST` | `result_lost` | "We could not confirm this payment" | The result was produced but lost before reaching the host app. Flutter plugin only; the native SDK never returns it |
-| `SERVER_VERIFY` | `server_verify` | "We could not confirm this payment" | The outcome is unknown: a failed status carried `recovery: verify_before_retry`; the final status check after a 3DS page failed to load did not settle the payment; a Pay got no answer and the shopper cancelled or the token expired; the token was already expired when the sheet opened; a final decline arrived while an earlier, different Pay was unanswered; or a 3DS cancel could not learn a final status |
+| `SERVER_VERIFY` | `server_verify` | "We could not confirm this payment" | The outcome is unknown: a failed status carried `recovery: verify_before_retry`; the final status check after a 3DS page failed to load did not settle the payment; a Pay got no answer and the shopper cancelled or the token expired; the token was already expired when the sheet opened; a final decline arrived while an earlier, different Pay was unanswered; a 3DS cancel could not learn a final status; or a 3DS cancel found the bank still waiting while an earlier Pay was unanswered |
 
 None of these is a decline. The payment may have succeeded, so the merchant must
 check the transaction against `transactionId` before re-collecting.

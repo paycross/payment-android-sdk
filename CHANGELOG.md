@@ -16,6 +16,8 @@ Releases before 0.3.2 predate this file; they are recorded as `v*` git tags.
 - Cancelling 3-D Secure returns `Pending` instead of `Cancelled` when the status cannot be read or the payment is still processing.
 - A session token that is already expired when the sheet opens returns `Pending` instead of `Failure`.
 - A final decline returns `Pending` instead of `Failure` while an earlier, different Pay is still unanswered.
+- Cancelling 3-D Secure while the bank is still waiting returns `Pending` instead of `Cancelled` while an earlier Pay is unanswered.
+- A sheet reopened for a session with a waiting 3-D Secure challenge shows the form instead of that challenge.
 
 ### Fixed
 

@@ -1794,6 +1794,123 @@ class PaymentViewModelTest {
     }
 
     @Test
+    fun `a 3DS cancel while the bank waits is pending while another Pay is unanswered`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        coEvery { repository.submitCard(any(), any()) } throws IOException("down") andThen
+            SubmitCardResponse(true, "tx-5", null, null, null)
+        coEvery { repository.getStatus("tx-5") } returns
+            StatusResponse("tx-5", "threeds_challenge", null, null, challengeAction(), null)
+
+        val vm = viewModel()
+        vm.initialize(token)
+        advanceTimeBy(FORM_SETTLE_MS)
+        vm.submitCard(context, newCard(), emptyMap())
+        advanceTimeBy(FORM_SETTLE_MS)
+        vm.submitCard(context, newCard().copy(pan = "5555555555554444"), emptyMap())
+        advanceTimeBy(FIRST_POLL_MS)
+        assertTrue(vm.uiState.value.threeDs?.isChallenge == true)
+        vm.cancelPayment()
+        dispatcher.scheduler.runCurrent()
+
+        assertEquals(PayCrossResult.Pending("tx-5", PendingReason.SERVER_VERIFY), vm.uiState.value.result)
+    }
+
+    @Test
+    fun `a challenge left by an earlier sheet gives way to the form and stays in doubt`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        coEvery { repository.getStatus("tx-1") } returns
+            StatusResponse("tx-1", "threeds_challenge", null, null, challengeAction(), null)
+        val ledger = PaymentLedger()
+        ledger.record("session-123", PaymentDoubt(emptySet(), "tx-1"))
+        val savedState = SavedStateHandle()
+
+        val first = viewModelWith(savedState, ledger)
+        first.initialize(token)
+        advanceTimeBy(FORM_SETTLE_MS)
+        val copy = SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) })
+        val recreated = viewModelWith(copy, PaymentLedger())
+        recreated.initialize(token)
+        advanceTimeBy(FORM_SETTLE_MS)
+
+        listOf(first, recreated).forEach { vm ->
+            assertNull(vm.uiState.value.threeDs)
+            assertFalse(vm.uiState.value.isLoading)
+            assertNull(vm.uiState.value.result)
+            vm.cancelPayment()
+            assertEquals(PayCrossResult.Pending("tx-1", PendingReason.SERVER_VERIFY), vm.uiState.value.result)
+        }
+    }
+
+    @Test
+    fun `a processing payment left by an earlier sheet is resumed up to its challenge`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        coEvery { repository.getStatus("tx-1") } returns
+            StatusResponse("tx-1", "processing", null, null, null, null) andThen
+            StatusResponse("tx-1", "threeds_challenge", null, null, challengeAction(), null)
+        val ledger = PaymentLedger()
+        ledger.record("session-123", PaymentDoubt(emptySet(), "tx-1"))
+
+        val vm = viewModelWith(SavedStateHandle(), ledger)
+        vm.initialize(token)
+        advanceTimeBy(FORM_SETTLE_MS)
+
+        assertTrue(vm.uiState.value.threeDs?.isChallenge == true)
+    }
+
+    @Test
+    fun `a sheet recreated during its own challenge keeps showing it`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        coEvery { repository.getStatus("tx-1") } returns
+            StatusResponse("tx-1", "threeds_challenge", null, null, challengeAction(), null)
+        val ledger = PaymentLedger()
+        ledger.record("session-123", PaymentDoubt(emptySet(), "tx-1"))
+
+        val vm = viewModelWith(SavedStateHandle(mapOf("transaction_id" to "tx-1")), ledger)
+        vm.initialize(token)
+        advanceTimeBy(FORM_SETTLE_MS)
+
+        assertTrue(vm.uiState.value.threeDs?.isChallenge == true)
+    }
+
+    @Test
+    fun `a 409 keeps the idempotency key only when it asks for a retry`() = runTest(dispatcher.scheduler) {
+        coEvery { repository.getSession(any(), any()) } returns
+            sessionResponse(status = "open", latestTransactionId = null)
+        coEvery { repository.getStatus("tx-5") } returns
+            StatusResponse("tx-5", "failed", null, null, null, "retry")
+
+        listOf(
+            """{"error":"already processing","retry_after":2}""" to true,
+            """{"error":"already used"}""" to false
+        ).forEach { (body, sameKey) ->
+            val keys = mutableListOf<String>()
+            coEvery { repository.submitCard(capture(keys), any()) } throws
+                HttpException(Response.error<Any>(409, body.toResponseBody())) andThen
+                SubmitCardResponse(true, "tx-5", null, null, null)
+
+            val vm = viewModel()
+            vm.initialize(token)
+            advanceTimeBy(FORM_SETTLE_MS)
+            repeat(2) {
+                vm.submitCard(context, newCard(), emptyMap())
+                advanceTimeBy(FORM_SETTLE_MS)
+            }
+            vm.cancelPayment()
+
+            assertEquals(sameKey, keys[0] == keys[1])
+            assertEquals(
+                if (sameKey) PayCrossResult.Cancelled("tx-5")
+                else PayCrossResult.Pending(null, PendingReason.SERVER_VERIFY),
+                vm.uiState.value.result
+            )
+        }
+    }
+
+    @Test
     fun `a request that never left does not clear what an earlier send left unanswered`() = runTest(dispatcher.scheduler) {
         coEvery { repository.getSession(any(), any()) } returns
             sessionResponse(status = "open", latestTransactionId = null)

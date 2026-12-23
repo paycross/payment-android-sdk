@@ -59,7 +59,9 @@ payment.launch(sessionToken)
 | The bank asks you to verify before retrying, or the SDK's status check times out (`poll_timeout`) | `Pending` |
 | The customer cancels during 3-D Secure and the payment has already finished | `Success` or `Failure` (`Pending` if it must be verified, or if it was declined while an earlier Pay is unconfirmed) |
 | The customer cancels during 3-D Secure and the outcome cannot be read or is still processing | `Pending`, with the transaction id |
-| The customer cancels during 3-D Secure while the bank is still waiting for them | `Cancelled`, with the transaction id |
+| The customer cancels during 3-D Secure while the bank is still waiting for them, and no earlier Pay is unconfirmed | `Cancelled`, with the transaction id |
+| The customer cancels during 3-D Secure while the bank is still waiting for them, and an earlier Pay is unconfirmed | `Pending`, with the transaction id |
+| The sheet is reopened for the same session while the bank is still waiting, then the customer closes it without paying | `Pending`, with the transaction id. The sheet shows the form, not the old challenge |
 | The session token had already expired when the sheet opened | `Pending`, with the transaction id if known. Always check your server first |
 | The server says the session expired | `Failure` with recovery `RESTART`, with the session's latest transaction id if known |
 
