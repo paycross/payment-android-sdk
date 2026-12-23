@@ -36,6 +36,7 @@ import java.net.URLEncoder
 
 private val RETURN_HOSTS_SUFFIXES = listOf("pay-cross.com", "test-pay-cross.com")
 private const val URL_ENCODING = "UTF-8"
+private const val MAX_APP_LINK_LENGTH = 64 * 1024
 private val URL_SCHEME = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):")
 
 // EMV 3DS requires exact form field names, and some providers send variants such as cReq.
@@ -60,9 +61,7 @@ internal fun ThreeDsWebView(
 
     key(action) {
         val webView = remember {
-            val onAppLink: (WebView, String) -> Unit = { view, url ->
-                if (!hidden) openAppLink(context, view, url)
-            }
+            val onAppLink = appLinkHandler(hidden) { view, url -> openAppLink(context, view, url) }
             createSecureWebView(context, action.url, onComplete, onError, onAppLink)
         }
 
@@ -121,9 +120,14 @@ internal fun threeDsLink(url: String): ThreeDsLink =
         else -> ThreeDsLink.OPEN_APP
     }
 
+internal fun appLinkHandler(hidden: Boolean, open: (WebView, String) -> Unit): (WebView, String) -> Unit =
+    { view, url -> if (!hidden) open(view, url) }
+
 internal data class AppLink(val intent: Intent?, val fallbackUrl: String?)
 
 internal fun appLink(url: String, ownPackage: String, handlerPackages: (Intent) -> List<String>): AppLink {
+    // WHY: a huge address overflows the Binder transaction, which throws a bare RuntimeException.
+    if (url.length > MAX_APP_LINK_LENGTH) return AppLink(null, null)
     val intent = try {
         if (url.startsWith("intent:", ignoreCase = true)) {
             Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
@@ -165,7 +169,7 @@ private fun openAppLink(context: Context, view: WebView, url: String) {
     }
 }
 
-private fun WebView.loadFallback(url: String?) {
+internal fun WebView.loadFallback(url: String?) {
     if (url?.startsWith("https://") == true) loadUrl(url)
 }
 
@@ -188,6 +192,7 @@ internal fun createWebViewClient(
     onAppLink: (WebView, String) -> Unit = { _, _ -> }
 ): WebViewClient {
     val mainFrameUrls = mutableSetOf(actionUrl)
+    var launchedWithoutTap = false
     return object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url.toString()
@@ -195,7 +200,11 @@ internal fun createWebViewClient(
                 ThreeDsLink.LOAD -> false
                 ThreeDsLink.BLOCK -> true
                 ThreeDsLink.OPEN_APP -> {
-                    onAppLink(view, url)
+                    // WHY: real bank pages start their app by script, but a script loop must not trap the shopper.
+                    if (request.isForMainFrame && (request.hasGesture() || !launchedWithoutTap)) {
+                        if (!request.hasGesture()) launchedWithoutTap = true
+                        onAppLink(view, url)
+                    }
                     true
                 }
             }
@@ -203,6 +212,7 @@ internal fun createWebViewClient(
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             mainFrameUrls += url
+            launchedWithoutTap = false
         }
 
         override fun onReceivedSslError(

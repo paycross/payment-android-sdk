@@ -8,6 +8,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -135,12 +136,62 @@ class ThreeDsFormTest {
         assertEquals(listOf("failed"), errors)
     }
 
-    private fun mainFrameRequest(address: String): WebResourceRequest {
+    @Test
+    fun `an app link from a sub-frame opens nothing`() {
+        val opened = mutableListOf<String>()
+        val client = createWebViewClient("https://acs.bank.com/c", {}, {}) { _, url -> opened += url }
+        val view = mockk<WebView>(relaxed = true)
+
+        assertTrue(client.shouldOverrideUrlLoading(view, request("bankid:///", mainFrame = false, tapped = true)))
+        assertEquals(emptyList<String>(), opened)
+    }
+
+    @Test
+    fun `without a tap a page opens an app only once`() {
+        var opened = 0
+        val client = createWebViewClient("https://acs.bank.com/c", {}, {}) { _, _ -> opened++ }
+        val view = mockk<WebView>(relaxed = true)
+        val scripted = mainFrameRequest("bankid:///")
+        val tapped = request("bankid:///", mainFrame = true, tapped = true)
+
+        repeat(3) { client.shouldOverrideUrlLoading(view, scripted) }
+        assertEquals(1, opened)
+        repeat(2) { client.shouldOverrideUrlLoading(view, tapped) }
+        assertEquals(3, opened)
+        client.onPageStarted(view, "https://acs.bank.com/next", null)
+        repeat(2) { client.shouldOverrideUrlLoading(view, scripted) }
+        assertEquals(4, opened)
+    }
+
+    @Test
+    fun `the hidden fingerprint view opens no app`() {
+        val opened = mutableListOf<String>()
+        val view = mockk<WebView>()
+        appLinkHandler(hidden = true) { _, url -> opened += url }(view, "bankid:///hidden")
+        appLinkHandler(hidden = false) { _, url -> opened += url }(view, "bankid:///visible")
+
+        assertEquals(listOf("bankid:///visible"), opened)
+    }
+
+    @Test
+    fun `the fallback loads only https addresses`() {
+        val view = mockk<WebView>(relaxed = true)
+
+        listOf(null, "http://a.b", "javascript:1", "file:///x", "https://a.b").forEach { view.loadFallback(it) }
+
+        verify(exactly = 1) { view.loadUrl(any()) }
+        verify { view.loadUrl("https://a.b") }
+    }
+
+    private fun mainFrameRequest(address: String) = request(address, mainFrame = true, tapped = false)
+
+    private fun request(address: String, mainFrame: Boolean, tapped: Boolean): WebResourceRequest {
         val uri = mockk<Uri>()
         every { uri.toString() } returns address
         return mockk {
             every { url } returns uri
-            every { isForMainFrame } returns true
+            every { isForMainFrame } returns mainFrame
+            every { hasGesture() } returns tapped
         }
     }
 }

@@ -37,4 +37,9 @@ class ThreeDsAppLinkTest {
         assertNull(appLink("bankid:///", ownPackage) { listOf(ownPackage) }.intent)
         assertNull(appLink("intent://x#Intent;scheme=file;end", ownPackage) { emptyList() }.intent)
     }
+
+    @Test
+    fun veryLongAppLinksAreIgnored() {
+        assertNull(appLink("bankid:///" + "a".repeat(70_000), ownPackage) { emptyList() }.intent)
+    }
 }
