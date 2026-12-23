@@ -31,7 +31,7 @@ private const val WAIT_SECONDS = 10L
 @RunWith(AndroidJUnit4::class)
 class FailedAttemptDeliveryTest {
 
-    private val token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzZXNzaW9uLTEyMyIsIm1lcmNoYW50IjoibWVyY2hhbnQtNDU2IiwiYW1vdW50Ijo5OTk5LCJjdXJyZW5jeSI6IkVVUiIsImV4cCI6NDEwMjQ0NDgwMH0.sig" // fake unsigned JWT; gitleaks:allow
+    private val token = freshSessionToken()
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 

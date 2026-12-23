@@ -46,8 +46,6 @@ class PaymentSheetInsetsTest {
     @get:Rule
     val compose = createEmptyComposeRule()
 
-    private val token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzZXNzaW9uLTEyMyIsIm1lcmNoYW50IjoibWVyY2hhbnQtNDU2IiwiYW1vdW50Ijo5OTk5LCJjdXJyZW5jeSI6IkVVUiIsImV4cCI6NDEwMjQ0NDgwMH0.sig" // fake unsigned JWT; gitleaks:allow
-
     private lateinit var scenario: ActivityScenario<PaymentActivity>
     private lateinit var activity: PaymentActivity
 
@@ -61,7 +59,7 @@ class PaymentSheetInsetsTest {
                     SessionResponse("session-123", "open", null, sessionData())
             }
         }
-        scenario = ActivityScenario.launch<PaymentActivity>(PaymentActivity.newIntent(context, token))
+        scenario = ActivityScenario.launch<PaymentActivity>(PaymentActivity.newIntent(context, freshSessionToken()))
         scenario.onActivity { activity = it }
     }
 

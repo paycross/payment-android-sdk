@@ -60,8 +60,7 @@ class ThreeDsHostActivityTest {
     @get:Rule
     val compose = createEmptyComposeRule()
 
-    // fake unsigned JWT; gitleaks:allow
-    private val token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzZXNzaW9uLTEyMyIsIm1lcmNoYW50IjoibWVyY2hhbnQtNDU2IiwiYW1vdW50Ijo5OTk5LCJjdXJyZW5jeSI6IkVVUiIsImV4cCI6NDEwMjQ0NDgwMH0.sig" // gitleaks:allow
+    private lateinit var token: String
 
     private val sessionGate = CompletableDeferred<Unit>()
     private var holdSession = false
@@ -71,6 +70,7 @@ class ThreeDsHostActivityTest {
 
     @Before
     fun setUp() {
+        token = freshSessionToken()
         PayCross.init(
             environment = PayCrossEnvironment.STAGING,
             locale = "en",
